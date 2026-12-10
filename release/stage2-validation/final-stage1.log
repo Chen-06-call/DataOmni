@@ -1,0 +1,15 @@
+test_all_missing_strategies (__main__.Stage1Tests.test_all_missing_strategies) ... ok
+test_both_outlier_methods (__main__.Stage1Tests.test_both_outlier_methods) ... ok
+test_csv_excel_and_summary (__main__.Stage1Tests.test_csv_excel_and_summary) ... ok
+test_duplicates_normalize_encodings (__main__.Stage1Tests.test_duplicates_normalize_encodings) ... ok
+test_encoding_and_delimiters (__main__.Stage1Tests.test_encoding_and_delimiters) ... ok
+test_five_basic_charts (__main__.Stage1Tests.test_five_basic_charts) ... D:\Class\PythonDataAnalysisAndVisualization\DataOmni\.venv\Lib\site-packages\seaborn\categorical.py:700: MatplotlibDeprecationWarning: vert: bool was deprecated in Matplotlib 3.11 and will be removed in 3.13. Use orientation: {'vertical', 'horizontal'} instead.
+  artists = ax.bxp(**boxplot_kws)
+ok
+test_header_start_manual_preview (__main__.Stage1Tests.test_header_start_manual_preview) ... ok
+test_session_load_commit_undo_reset (__main__.Stage1Tests.test_session_load_commit_undo_reset) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 2.308s
+
+OK

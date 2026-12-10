@@ -1,0 +1,11 @@
+# 智数全析 DataOmni 第二阶段交付报告
+
+日期：2026-12-10（Asia/Hong_Kong）。项目位置：`D:/Class/PythonDataAnalysisAndVisualization/DataOmni`。范围：在保留第一阶段导入、清洗、可视化流程的基础上完成回归、分类、聚类及结果导出。
+
+1. **修改文件**：`model_trainer.py` 封装回归、分类、聚类、指标/图表/结果导出；`model_gui.py` 提供建模控件并复用后台任务；`main_gui.py` 保留原数据会话及建模页整合；`requirements.txt` 与版本锁增加 scikit-learn；`README.md` 更新第二阶段用法；`草稿/test_model_trainer.py` 与 GUI 自动化覆盖公开 Iris/Diabetes 和全算法流程；`草稿/package_source.py` 生成源码包、哈希及清单。公开数据、验证结果与源码产物分别在 `examples/`、`release/validation/` 和 `release/`，测试脚本与截图在 `草稿/`。
+2. **版本变化**：旧版本未识别 → 新版本不适用。项目没有版本唯一来源或既有构建版本规则，因此不虚设版本号或版本递增。
+3. **构建产物**：本地源码 ZIP 为 `release/DataOmni-stage2-source.zip`，不是 EXE；ZIP 大小、SHA-256、成员清单在 `release/artifact-manifest.json`，独立 SHA-256 侧车在 `release/DataOmni-stage2-source.zip.sha256`。归档重开校验 CRC，排除 `.venv`、`.idea`、缓存与 `.git`。项目没有桌面打包链，未生成安装包。
+4. **验证结果**：使用项目 Python 3.13.7 / scikit-learn 1.10.0；业务测试共 37 项（含 8 项模型训练/导出测试），Tk GUI 自动化 13 组；验证线性回归、随机森林回归、逻辑回归、随机森林分类、K-Means、混合类别特征、缺失数据、多分类 ROC、CSV/XLSX 与 PNG/JPG/SVG 导出。`pip check`、源码语法编译和 ZIP 校验均纳入归档脚本。日志与 GUI 流程结果见 `release/validation/`。
+5. **未完成项与风险**：未做跨机器安装、超大样本性能、人工鼠标/键盘及屏幕阅读器验收；文件对话框在自动化中替换返回值。随机森林使用固定 200 棵树；多分类测试集缺少有效类别时 ROC/AUC 会说明不可计算。未实现 PDF/Word 报告与 EXE 安装包。
+6. **回滚方式**：本轮新增的界面调整可通过恢复 `model_gui.py`；依赖声明恢复 `requirements.txt` 和 `requirements-lock.txt`；说明、打包逻辑和交付记录仅恢复本轮修改过的 `README.md`、`草稿/package_source.py`、`DELIVERY.md`。不卸载用户授权安装的环境依赖，不删除原有验证或用户数据。
+7. **Git 建议**：中文提交信息「完成智数全析第二阶段智能建模与结果导出」；建议标签名「智数全析-第二阶段原型」。仅供手动使用；本次不执行 Git 命令或 GitHub 操作。

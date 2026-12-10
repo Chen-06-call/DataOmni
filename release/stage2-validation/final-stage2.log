@@ -1,0 +1,18 @@
+test_binary_classification (__main__.ModelTests.test_binary_classification) ... ok
+test_clustering (__main__.ModelTests.test_clustering) ... ok
+test_constant_target (__main__.ModelTests.test_constant_target) ... ok
+test_detached_figure_export (__main__.ModelTests.test_detached_figure_export) ... ok
+test_exports_all_algorithms (__main__.ModelTests.test_exports_all_algorithms) ... ok
+test_input_unchanged_and_index (__main__.ModelTests.test_input_unchanged_and_index) ... ok
+test_invalid_inputs (__main__.ModelTests.test_invalid_inputs) ... ok
+test_missing_targets_and_cluster_rows (__main__.ModelTests.test_missing_targets_and_cluster_rows) ... ok
+test_mixed_missing_features (__main__.ModelTests.test_mixed_missing_features) ... ok
+test_multiclass_metrics (__main__.ModelTests.test_multiclass_metrics) ... ok
+test_preprocessing_train_only (__main__.ModelTests.test_preprocessing_train_only) ... ok
+test_regression_metrics (__main__.ModelTests.test_regression_metrics) ... ok
+test_sparse_cluster_sampling (__main__.ModelTests.test_sparse_cluster_sampling) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 11.542s
+
+OK

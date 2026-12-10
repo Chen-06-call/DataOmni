@@ -1,0 +1,18 @@
+test_01_five_algorithms_and_all_exports (__main__.GuiTests.test_01_five_algorithms_and_all_exports) ... D:\Language\Python\Python313\Lib\copy.py:152: DeprecationWarning: Pickle, copy, and deepcopy support will be removed from itertools in Python 3.14.
+  rv = reductor(4)
+D:\Language\Python\Python313\Lib\copy.py:152: DeprecationWarning: Pickle, copy, and deepcopy support will be removed from itertools in Python 3.14.
+  rv = reductor(4)
+ok
+test_02_responsive_worker_and_failure_state (__main__.GuiTests.test_02_responsive_worker_and_failure_state) ... ok
+test_03_target_exclusion_and_input_errors (__main__.GuiTests.test_03_target_exclusion_and_input_errors) ... ok
+test_04_stage1_import_clean_chart_and_invalidation (__main__.GuiTests.test_04_stage1_import_clean_chart_and_invalidation) ... D:\Class\PythonDataAnalysisAndVisualization\DataOmni\.venv\Lib\site-packages\seaborn\categorical.py:700: MatplotlibDeprecationWarning: vert: bool was deprecated in Matplotlib 3.11 and will be removed in 3.13. Use orientation: {'vertical', 'horizontal'} instead.
+  artists = ax.bxp(**boxplot_kws)
+ok
+test_05_txt_preview_export_and_full_import (__main__.GuiTests.test_05_txt_preview_export_and_full_import) ... ok
+test_06_two_window_sizes_control_bounds (__main__.GuiTests.test_06_two_window_sizes_control_bounds) ... ok
+test_07_destroyed_canvas_collected_before_worker (__main__.GuiTests.test_07_destroyed_canvas_collected_before_worker) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 45.056s
+
+OK

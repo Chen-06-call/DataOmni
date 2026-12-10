@@ -1,0 +1,172 @@
+{
+  "artifact": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\DataOmni-stage2-source.zip",
+  "bytes": 57966,
+  "sha256": "300de1fceb773f55aa5e44e9ce420cc13a864a108b88bc96053939e30c483793",
+  "sha256_sidecar": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\DataOmni-stage2-source.zip.sha256",
+  "format": "source-zip",
+  "version": null,
+  "members": {
+    "file_converter.py": {
+      "bytes": 5918,
+      "sha256": "759f11d6a3bad0b3dfc57a473f4afb86deec00971aac551c6fec0f96de80b287"
+    },
+    "data_cleaner.py": {
+      "bytes": 5915,
+      "sha256": "59c961db3f1652c56e3bddd37b499abfc6ed4bf9358c189033c3ca02464065b4"
+    },
+    "chart_generator.py": {
+      "bytes": 4201,
+      "sha256": "409cabd809902cb7946796e635d9c09b603a9c529095941f6285dacb2657656c"
+    },
+    "data_session.py": {
+      "bytes": 1560,
+      "sha256": "3ca82e8ce9833695bb72f13046ec021334db861b0c594d1d1fd0284b37091b8b"
+    },
+    "model_trainer.py": {
+      "bytes": 24940,
+      "sha256": "f799500a11e25cacac23c2c7dd70b92419327705d94e8c96f3daf71180387c05"
+    },
+    "model_gui.py": {
+      "bytes": 19218,
+      "sha256": "cc9874b969f5a69881601589de035ff8e9916beb321962a662d9e29213da6ebf"
+    },
+    "main_gui.py": {
+      "bytes": 37362,
+      "sha256": "346c847eddb7ac709d5dd794e751870d7b35a2ffc405f48e72b931eb3797ccf1"
+    },
+    "requirements.txt": {
+      "bytes": 145,
+      "sha256": "9ac48fdccd6d92bce1c99ca313e33ca77fa7cbf556ce798d01a7b5d06cca0580"
+    },
+    "requirements-lock.txt": {
+      "bytes": 406,
+      "sha256": "fe0bfb8fb538869668a3500d620caf0673e641ffc7edb43860a8947e16d738d3"
+    },
+    "start_dataomni.bat": {
+      "bytes": 213,
+      "sha256": "bcc922594bf7e3298de8f5c359c2d03fbdcfa75eaef7ae37d31f172ece057939"
+    },
+    "README.md": {
+      "bytes": 10607,
+      "sha256": "08e071a0a0ad2492fafa1daa1b7d1f92db3d2e58ade442c087733bbb1ebd25f0"
+    },
+    "DELIVERY.md": {
+      "bytes": 6279,
+      "sha256": "db63d17a52f891a0ddee628a9626938ead04800326ad96a453b4c4650734f2ab"
+    },
+    "examples/iris.csv": {
+      "bytes": 4763,
+      "sha256": "bbc370540f5fd7f4350ec5180db704c66d41697ff254a4a1d33b1bb97954dc78"
+    },
+    "examples/iris.source.json": {
+      "bytes": 511,
+      "sha256": "3080b92a3c0866329b8f6c1ab35a6ff7cbcf7b37e1bff27ca03452855699f383"
+    },
+    "release/stage2-validation/test_stage1.py": {
+      "bytes": 5428,
+      "sha256": "4a4da241450602bcc3d2033b32426af6b299d37255da5ee6f5ebdafc6558e552"
+    },
+    "release/stage2-validation/test_stage2.py": {
+      "bytes": 7899,
+      "sha256": "8e674a988cd02e385212c8351ed554358ea76c2b3baf4e08f353f40c183c3715"
+    },
+    "release/stage2-validation/test_gui.py": {
+      "bytes": 12703,
+      "sha256": "17a45d62c59dbc2a25373228ed115f5d0a983fdbc0b592ec7e8dac0f1986ecb3"
+    },
+    "release/stage2-validation/run_validation.py": {
+      "bytes": 2902,
+      "sha256": "a89af24ffb1d680625e1ff2f504d1c52ac7dfe1119bfb3beb0817f5eeb6bb7c0"
+    },
+    "release/stage2-validation/package_source.py": {
+      "bytes": 6123,
+      "sha256": "e09b9245e390e9f11d333ea43e1ede729cee1ecc480ee598ac7dda38b99cbe2f"
+    },
+    "release/stage2-validation/validation-summary.json": {
+      "bytes": 1555,
+      "sha256": "7cb3f4ac05361ed5469c94610ead387352742a2abf32720b5c5379b1e9c9b3d2"
+    },
+    "release/stage2-validation/final-stage1.log": {
+      "bytes": 1125,
+      "sha256": "403b998c9022ded54144653ff486a33b5df904f8430083a5041fb7be71bec7c9"
+    },
+    "release/stage2-validation/final-stage2.log": {
+      "bytes": 1183,
+      "sha256": "a7e35f0ab529777766467e3e55a6565636e7b115b3524921ca54956e9f07b8da"
+    },
+    "release/stage2-validation/final-gui.log": {
+      "bytes": 1554,
+      "sha256": "0556e23a4cd164208ca97f1169e702190442b1434f6a30160f85e752c20a72cd"
+    },
+    "release/stage2-validation/final-pip-check.log": {
+      "bytes": 31,
+      "sha256": "672aec65a45bed50e70229c70934a7eebf0462595c459b83023027645d57cccf"
+    },
+    "release/stage2-validation/final-syntax.log": {
+      "bytes": 41,
+      "sha256": "ccb6b384654e5cd94323046efc7f78682f9da9356e9541019f797e5fcca7b2ab"
+    }
+  },
+  "validation_summary": {
+    "passed": true,
+    "python": "3.13.7 (tags/v3.13.7:bcee1c3, Aug 14 2025, 14:15:11) [MSC v.1944 64 bit (AMD64)]",
+    "executable": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\.venv\\Scripts\\python.exe",
+    "test_counts": {
+      "stage1": 8,
+      "stage2": 13,
+      "gui": 7
+    },
+    "checks": [
+      {
+        "check": "stage1",
+        "exit_code": 0,
+        "seconds": 7.055,
+        "log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\final-stage1.log"
+      },
+      {
+        "check": "stage2",
+        "exit_code": 0,
+        "seconds": 17.09,
+        "log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\final-stage2.log"
+      },
+      {
+        "check": "gui",
+        "exit_code": 0,
+        "seconds": 51.042,
+        "log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\final-gui.log"
+      },
+      {
+        "check": "pip-check",
+        "exit_code": 0,
+        "seconds": 0.964,
+        "log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\final-pip-check.log"
+      },
+      {
+        "check": "syntax",
+        "exit_code": 0,
+        "modules": [
+          "file_converter.py",
+          "data_cleaner.py",
+          "chart_generator.py",
+          "data_session.py",
+          "model_trainer.py",
+          "model_gui.py",
+          "main_gui.py"
+        ],
+        "log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\final-syntax.log"
+      }
+    ]
+  },
+  "package_check": {
+    "passed": true,
+    "crc_members_and_hashes_passed": true,
+    "member_count": 25,
+    "startup_exit_code": 0,
+    "startup_seconds": 7.035,
+    "interpreter": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\.venv\\Scripts\\python.exe",
+    "unpacked_directory": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\unpacked-smoke-p8dquu3y",
+    "startup_log": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\release\\stage2-validation\\package-startup.log",
+    "backups": {},
+    "scope": "本机原项目虚拟环境；未验证新机器依赖安装或人工视觉。"
+  }
+}

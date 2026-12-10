@@ -1,0 +1,39 @@
+*** No CODEPAGE record, no encoding_override: will use 'iso-8859-1'
+test_all_charts_and_save (test_core.ChartTests.test_all_charts_and_save) ... D:\Class\PythonDataAnalysisAndVisualization\DataOmni\.venv\Lib\site-packages\seaborn\categorical.py:700: MatplotlibDeprecationWarning: vert: bool was deprecated in Matplotlib 3.11 and will be removed in 3.13. Use orientation: {'vertical', 'horizontal'} instead.
+  artists = ax.bxp(**boxplot_kws)
+ok
+test_category_totals_not_lost (test_core.ChartTests.test_category_totals_not_lost) ... ok
+test_chart_validation (test_core.ChartTests.test_chart_validation) ... ok
+test_all_missing_errors (test_core.CleanerTests.test_all_missing_errors) ... ok
+test_all_missing_strategies (test_core.CleanerTests.test_all_missing_strategies) ... ok
+test_deduplicate_scope (test_core.CleanerTests.test_deduplicate_scope) ... ok
+test_degenerate_outliers (test_core.CleanerTests.test_degenerate_outliers) ... ok
+test_encoding_mapping_and_missing (test_core.CleanerTests.test_encoding_mapping_and_missing) ... ok
+test_invalid_types_fields_infinity (test_core.CleanerTests.test_invalid_types_fields_infinity) ... ok
+test_iqr_and_sigma (test_core.CleanerTests.test_iqr_and_sigma) ... ok
+test_no_mutation_and_failure_atomicity (test_core.CleanerTests.test_no_mutation_and_failure_atomicity) ... ok
+test_normalization (test_core.CleanerTests.test_normalization) ... ok
+test_nullable_int_fractional_fill (test_core.CleanerTests.test_nullable_int_fractional_fill) ... ok
+test_onehot_collision_and_limit (test_core.CleanerTests.test_onehot_collision_and_limit) ... ok
+test_bad_parameters_and_empty (test_core.ConverterTests.test_bad_parameters_and_empty) ... ok
+test_bad_rows_raise (test_core.ConverterTests.test_bad_rows_raise) ... ok
+test_convert_and_summary (test_core.ConverterTests.test_convert_and_summary) ... ok
+test_csv_xlsx_roundtrip (test_core.ConverterTests.test_csv_xlsx_roundtrip) ... ok
+test_encoding_and_delimiters (test_core.ConverterTests.test_encoding_and_delimiters) ... ok
+test_first_row_extra_columns_never_truncated (test_core.ConverterTests.test_first_row_extra_columns_never_truncated) ... ok
+test_headers_start_and_preview (test_core.ConverterTests.test_headers_start_and_preview) ... ok
+test_no_header (test_core.ConverterTests.test_no_header) ... ok
+test_quoted_csv (test_core.ConverterTests.test_quoted_csv) ... ok
+test_real_biff_xls (test_core.ConverterTests.test_real_biff_xls) ... D:\Class\PythonDataAnalysisAndVisualization\DataOmni\file_converter.py:91: Pandas4Warning: The xlrd engine is deprecated and will be removed in a future version. Use the calamine engine instead, by setting engine='calamine'.
+  frame = pd.read_excel(path, sheet_name=sheet_name,
+ok
+test_western_ansi_auto (test_core.ConverterTests.test_western_ansi_auto) ... ok
+test_western_ansi_manual (test_core.ConverterTests.test_western_ansi_manual) ... ok
+test_xlsx_sheets (test_core.ConverterTests.test_xlsx_sheets) ... ok
+test_empty_and_duplicate_validation (test_session.SessionTests.test_empty_and_duplicate_validation) ... ok
+test_load_isolated_commit_undo_reset (test_session.SessionTests.test_load_isolated_commit_undo_reset) ... ok
+
+----------------------------------------------------------------------
+Ran 29 tests in 1.400s
+
+OK
