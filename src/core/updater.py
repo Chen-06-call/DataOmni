@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from version import __version__
+from src.version import __version__
 
 UPDATE_URL = "https://raw.githubusercontent.com/Chen-06-call/DataOmni/main/release/update.json"
 MAX_MANIFEST_BYTES = 64 * 1024

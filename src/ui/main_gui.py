@@ -1,36 +1,57 @@
-"""智数全析 DataOmni：运行 python main_gui.py。业务处理不依赖此模块。"""
+"""智数全析 DataOmni：运行 python src/ui/main_gui.py。业务处理不依赖此模块。"""
 from __future__ import annotations
 
+# 支持 python src/ui/main_gui.py 与 python -m src.ui.main_gui 两种入口。
+import sys
+from pathlib import Path
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
 # 在 Tk 以及绘图库创建任何窗口前声明 DPI 感知，源码和冻结入口使用同一路径。
-from ui_widgets import enable_windows_dpi, Tooltip, icon_image, stack, inline
+from src.ui.ui_widgets import enable_windows_dpi, Tooltip, icon_image, stack, inline, chart_toolbar, table_column_guides
+from src.ui.field_selectors import CheckFieldList, FieldPicker
+from src.ui.chart_fields import Y_KINDS, OPTIONAL_Y, HUE_KINDS, field_reasons
+from src.core.extended_charts import MULTI_KINDS
 enable_windows_dpi()
 
 import gc
 import queue
 import threading
+import tempfile
+from datetime import datetime
 import tkinter as tk
 import tkinter.font as tkfont
 from copy import deepcopy
-from pathlib import Path
-from tkinter import filedialog, messagebox, ttk
+from tkinter import filedialog, messagebox, ttk, colorchooser
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
-import data_cleaner as cleaner
-from chart_generator import CHART_TYPES, generate_chart, save_chart
-from data_session import DataSession
-from file_converter import (detect_encoding, excel_sheets, export_data, read_file,
+import src.core.data_cleaner as cleaner
+from src.core.chart_generator import CHART_TYPES, generate_chart, save_chart
+from src.core.data_session import DataSession
+from src.core.file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
-from model_gui import ModelPanel
-from optimization_support import copy_figure_to_clipboard, compare_quality, export_operation_log, records_frame
-from ui_theme import DEFAULT_THEME, THEMES, load_theme, save_theme
-from version import __version__
+from src.ui.model_gui import ModelPanel
+from src.core.optimization_support import copy_figure_to_clipboard, compare_quality, export_operation_log, records_frame
+from src.ui.ui_theme import DEFAULT_THEME, THEMES, load_theme
+from src.version import __version__
+from src.ui.settings_frame import SettingsFrame
+from src.ui.help_frame import HelpFrame
+from src.core.report_exporter import ReportExporter, ReportChart
 
-ROOT = Path(__file__).resolve().parent
+from src.paths import PROJECT_ROOT as ROOT, ASSETS_DIR, EXAMPLES_DIR
 BLUE, WHITE, SURFACE, BORDER, INK, MUTED = "#0f62fe", "#ffffff", "#f4f4f4", "#e0e0e0", "#161616", "#525252"
+
+
+class WorkbenchFrame(ttk.Frame):
+    """工作台视图容器；切页不销毁内部 DataFrame、画布或模型。"""
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.columnconfigure(0, weight=1)
+        self.rowconfigure(3, weight=1)
 
 
 class DataOmniApp:
@@ -42,6 +63,7 @@ class DataOmniApp:
         root.tk.call("tk", "scaling", self.ui_scale * 96 / 72)
         self.px = lambda value: round(value * self.ui_scale)
         self.tooltips = []
+        self._layout_after_ids = []
         self.toolbar_buttons = {}
         self.toolbar_images = {}
         self.session = DataSession()
@@ -59,13 +81,25 @@ class DataOmniApp:
         self.root.geometry(f"{self.px(1280)}x{self.px(840)}")
         self.root.minsize(self.px(1040), self.px(700))
         try:
-            self.root.iconbitmap(default=str(ROOT / "DataOmni.ico"))
+            self.root.iconbitmap(default=str(ASSETS_DIR / "DataOmni.ico"))
         except tk.TclError:
             pass
         self.root.configure(bg=self.colors["canvas"])
         self._style()
+        self.root.columnconfigure(0, weight=1)
+        self.root.rowconfigure(0, weight=1)
+        self.workbench_frame = WorkbenchFrame(self.root)
+        self.workbench_frame.grid(row=0, column=0, sticky="nsew")
         self._build()
+        self.settings_frame = SettingsFrame(self, self.root)
+        self.settings_frame.grid(row=0, column=0, sticky="nsew")
+        self.help_frame = HelpFrame(self, self.root)
+        self.help_frame.grid(row=0, column=0, sticky="nsew")
+        self.current_view = "workbench"
+        self.workbench_frame.tkraise()
         self._apply_native_theme(self.root)
+        self.help_frame.apply_theme()
+        if hasattr(self, "viz_features"): self.viz_features.apply_theme()
         self._refresh_icons()
         self._sync_controls()
         self.poll_id = self.root.after(80, self._poll)
@@ -108,13 +142,14 @@ class DataOmniApp:
             s.map(name, bordercolor=[("invalid", c["error"]), ("focus", c["brand"])],
                   fieldbackground=[("readonly", c["surface"]), ("disabled", c["surface"])],
                   foreground=[("disabled", c["subtle"]), ("readonly", c["ink"])])
-        s.configure("Treeview", background=c["canvas"], fieldbackground=c["canvas"], foreground=c["ink"],
-                    rowheight=px(36), borderwidth=0, relief="flat")
-        s.layout("Treeview", [("Treeview.treearea", {"sticky": "nswe"})])
-        s.configure("Treeview.Heading", font=(self.font, -px(12), "bold"), background=c["surface"],
-                    foreground=c["muted"], relief="flat", borderwidth=0, padding=(px(12), px(10)))
-        s.map("Treeview.Heading", background=[("active", c["surface_alt"])])
-        s.map("Treeview", background=[("selected", c["brand"])], foreground=[("selected", c["selection_fg"])])
+        from src.ui.ui_theme import style_data_tables
+        style_data_tables(s, c, self.font, px)
+        s.configure("Field.TButton", padding=(px(9), px(6)), anchor="w", borderwidth=1)
+        s.configure("TCheckbutton", padding=(px(5), px(4)), background=c["canvas"], foreground=c["ink"])
+        s.configure("TRadiobutton", background=c["canvas"], foreground=c["ink"])
+        for style in ("TCheckbutton", "TRadiobutton"):
+            s.map(style, foreground=[("disabled", c["subtle"]), ("!disabled", c["ink"])],
+                  background=[("active", c["surface"]), ("!active", c["canvas"])])
         s.configure("TNotebook", background=c["canvas"], borderwidth=0, bordercolor=c["canvas"],
                     lightcolor=c["canvas"], darkcolor=c["canvas"], tabmargins=(0, 0, 0, px(8)))
         s.configure("TNotebook.Tab", padding=(px(12), px(10)), background=c["canvas"], foreground=c["muted"],
@@ -179,6 +214,7 @@ class DataOmniApp:
                 if isinstance(widget, ttk.Treeview):
                     widget.tag_configure("odd", background=c["surface"])
                     widget.tag_configure("even", background=c["canvas"])
+                    if hasattr(widget, "refresh_guides"): widget.refresh_guides()
             except tk.TclError:
                 pass
             if widget.winfo_children():
@@ -191,8 +227,6 @@ class DataOmniApp:
         self.root.configure(bg=THEMES[theme_key]["canvas"])
         self._style()
         self._apply_native_theme(self.root)
-        if getattr(self, "settings_window", None) is not None and self.settings_window.win.winfo_exists():
-            self._apply_native_theme(self.settings_window.win)
         if getattr(self, "txt_window", None) is not None and self.txt_window.win.winfo_exists():
             self._apply_native_theme(self.txt_window.win)
         if self.figure is not None:
@@ -201,6 +235,9 @@ class DataOmniApp:
                 self.canvas.draw_idle()
         if hasattr(self, "model_panel"):
             self.model_panel.apply_theme()
+        if hasattr(self, "help_frame"):
+            self.help_frame.apply_theme()
+        if hasattr(self, "viz_features"): self.viz_features.apply_theme()
         self._refresh_icons()
 
     def _theme_figure(self, figure):
@@ -208,6 +245,13 @@ class DataOmniApp:
         c = self.colors
         figure.set_dpi(100 * self.ui_scale)
         figure.patch.set_facecolor(c["canvas"])
+        for text in figure.texts:
+            text.set_color(c["ink"])
+        for legend in figure.legends:
+            legend.get_frame().set_facecolor(c["surface"])
+            legend.get_frame().set_edgecolor(c["border"])
+            legend.get_title().set_color(c["ink"])
+            for text in legend.get_texts(): text.set_color(c["ink"])
         for axis in figure.axes:
             axis.set_facecolor(c["surface"])
             axis.tick_params(colors=c["ink"])
@@ -220,6 +264,7 @@ class DataOmniApp:
                     axis.set_title(title, loc=location, color=c["ink"])
             # 水平排列分类刻度，避免矮图表中的混淆矩阵类别文字叠在一起。
             axis.tick_params(axis="y", labelrotation=0)
+            # Treemap 标签由矩形亮度确定黑/白，不用深色主题的浅文字覆盖浅色矩形。
             if axis.patches and any(type(patch).__name__ == "Wedge" for patch in axis.patches):
                 for text in axis.texts:
                     text.set_color(c["ink"])
@@ -233,14 +278,53 @@ class DataOmniApp:
                     text.set_color(c["ink"])
 
     def open_settings(self):
-        if getattr(self, "settings_window", None) is not None:
-            if self.settings_window.win.winfo_exists():
-                self.settings_window.win.lift()
-                return
-        self.settings_window = ThemeSettingsDialog(self)
+        if getattr(self, "active_field_picker", None): self.active_field_picker.close()
+        if self.current_view != "settings":
+            self.settings_frame.enter()
+        for tip in self.tooltips:
+            tip.hide()
+        self.current_view = "settings"
+        self.settings_frame.tkraise()
+
+    def show_workbench(self):
+        for tip in self.tooltips:
+            tip.hide()
+        self.current_view = "workbench"
+        self.workbench_frame.tkraise()
+
+    def open_help(self):
+        if getattr(self, "active_field_picker", None): self.active_field_picker.close()
+        # 从未保存的设置预览进入教程，也要先结束该预览事务。
+        if self.current_view == "settings":
+            self.settings_frame.cancel()
+        if self.current_view != "help":
+            self.help_frame.enter()
+        for tip in self.tooltips:
+            tip.hide()
+        self.current_view = "help"
+        self.help_frame.tkraise()
+
+    def start_tutorial_demo(self):
+        """仅设置界面引导，读取和会话提交仍走原有业务接口。"""
+        if self.busy:
+            return
+        self.show_workbench()
+        def success(frame):
+            self._loaded(frame, str(EXAMPLES_DIR / "iris.csv"))
+            self.left_notebook.select(self.viz_tab)
+            self.kind_var.set("小提琴图")
+            self.x_var.set(str(frame.columns[-1]))
+            self.y_var.set(str(frame.columns[0]))
+            self.guide_var.set("示例已加载。下一步：在左侧「可视化」点击「生成图表」；之后可到右侧「智能建模」体验分类。")
+            self.guide_banner.grid()
+        self.run_job("加载教程示例", lambda: read_file(EXAMPLES_DIR / "iris.csv"), success)
+
+    def end_tutorial(self):
+        self.guide_var.set("")
+        self.guide_banner.grid_remove()
 
     def start_update_check(self):
-        from updater import UpdateMonitor
+        from src.core.updater import UpdateMonitor
         if self.update_monitor is None:
             self.update_monitor = UpdateMonitor(self.root, self._offer_update)
             self.update_monitor.start()
@@ -283,9 +367,18 @@ class DataOmniApp:
         if not primary and not danger:
             button.configure(style="Icon.TButton")
         self.toolbar_buttons[key] = (button, label, primary, danger)
-        tip = Tooltip(button, label, lambda: self.colors)
-        self.tooltips.append(tip)
+        self.add_tooltip(button, label)
         return button
+
+    def add_tooltip(self, widget, text):
+        tip = Tooltip(widget, text, lambda: self.colors)
+        self.tooltips.append(tip)
+        # 图表可反复重建；销毁按钮时移除引用，避免长期会话积累旧提示对象。
+        def forget(event):
+            if event.widget is widget and tip in self.tooltips:
+                self.tooltips.remove(tip)
+        widget.bind("<Destroy>", forget, add=True)
+        return tip
 
     def _refresh_icons(self):
         for key, (button, _label, primary, danger) in self.toolbar_buttons.items():
@@ -328,18 +421,18 @@ class DataOmniApp:
                 for child in widget.winfo_children():
                     visit(child)
             visit(viewport)
-        viewport.after_idle(bind_wheel)
+        self._layout_after_ids.append((viewport, viewport.after_idle(bind_wheel)))
         return inner
 
     def _build(self):
         px = self.px
-        self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(3, weight=1)
-        header = ttk.Frame(self.root, padding=tuple(px(v) for v in (24, 16, 24, 16)))
+        self.workbench_frame.columnconfigure(0, weight=1)
+        self.workbench_frame.rowconfigure(3, weight=1)
+        header = ttk.Frame(self.workbench_frame, padding=tuple(px(v) for v in (24, 16, 24, 16)))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(1, weight=1)
         from PIL import Image, ImageTk
-        self.brand_image = ImageTk.PhotoImage(Image.open(ROOT / "assets" / "DataOmni.png").resize((px(34), px(34))), master=self.root)
+        self.brand_image = ImageTk.PhotoImage(Image.open(ASSETS_DIR / "DataOmni.png").resize((px(34), px(34))), master=self.root)
         ttk.Label(header, image=self.brand_image).grid(row=0, column=0, rowspan=2, padx=(0, px(12)))
         ttk.Label(header, text="智数全析", style="Title.TLabel").grid(row=0, column=1, sticky="w")
         ttk.Label(header, text="DataOmni · 数据分析工作台", style="Muted.TLabel").grid(row=1, column=1, sticky="w")
@@ -350,11 +443,16 @@ class DataOmniApp:
             ("convert", "TXT 转换", self.open_txt, False),
             ("table", "体验鸢尾花示例", self.load_sample, False),
             ("settings", "设置", self.open_settings, False),
+            ("help", "帮助 / 新手教程：五步开始数据分析", self.open_help, False),
         )):
             self._tool_button(tools, key, label, command, primary=primary).grid(row=0, column=col, padx=(px(6), 0))
-        ttk.Separator(self.root).grid(row=1, column=0, sticky="ew")
+        self.report_button = self._tool_button(tools, "report", "生成分析报告：汇总当前数据、清洗、图表与建模评估为 Word / Markdown",
+                                              lambda: self.guard(self.export_report))
+        self.report_button.configure(text="生成报告", compound="left")
+        self.report_button.grid(row=0, column=5, padx=(px(12), 0))
+        ttk.Separator(self.workbench_frame).grid(row=1, column=0, sticky="ew")
 
-        info = ttk.Frame(self.root, padding=tuple(px(v) for v in (24, 12, 24, 12)))
+        info = ttk.Frame(self.workbench_frame, padding=tuple(px(v) for v in (24, 12, 24, 12)))
         info.grid(row=2, column=0, sticky="ew")
         info.columnconfigure(0, weight=1)
         self.summary_var = tk.StringVar(value="从本地文件开始，或打开公开鸢尾花示例")
@@ -376,7 +474,7 @@ class DataOmniApp:
         self.quality_bar.grid(row=0, column=0, sticky="nsew")
 
         # 固定左栏的逻辑宽度，剩余空间全部交给右栏；不让长字段请求撑宽左栏。
-        self.body = body = ttk.Frame(self.root)
+        self.body = body = ttk.Frame(self.workbench_frame)
         body.grid(row=3, column=0, sticky="nsew", padx=px(24), pady=(0, px(12)))
         body.columnconfigure(0, weight=0, minsize=px(344))
         body.columnconfigure(1, weight=1)
@@ -463,15 +561,58 @@ class DataOmniApp:
         self._section(viz_page, "统计可视化")
         self.kind_var, self.x_var, self.y_var = tk.StringVar(value="直方图"), tk.StringVar(), tk.StringVar()
         stack(self._combo(viz_page, self.kind_var, list(CHART_TYPES), rule="data"), pady=8)
-        stack(ttk.Label(viz_page, text="X / 分类字段", style="Muted.TLabel"))
-        self.x_combo = self._combo(viz_page, self.x_var, [], rule="data")
+        self.x_field_label = stack(ttk.Label(viz_page, text="X / 分类字段", style="Muted.TLabel"))
+        self.x_combo = FieldPicker(viz_page, self, self.x_var)
+        self.controls.append((self.x_combo, "chart_x", "readonly"))
         stack(self.x_combo, pady=4)
-        stack(ttk.Label(viz_page, text="Y 字段（仅散点图需要）", style="Muted.TLabel"))
-        self.y_combo = self._combo(viz_page, self.y_var, [], rule="scatter")
+        self.y_field_label = stack(ttk.Label(viz_page, text="Y 字段（散点/小提琴/气泡）", style="Muted.TLabel"))
+        self.y_combo = FieldPicker(viz_page, self, self.y_var, optional=True)
+        self.controls.append((self.y_combo, "chart_y", "readonly"))
         stack(self.y_combo, pady=4)
-        self.kind_var.trace_add("write", lambda *_: self._sync_controls())
-        for variable in (self.kind_var, self.x_var, self.y_var):
+        self.size_var, self.hue_var = tk.StringVar(), tk.StringVar()
+        self.bubble_options = ttk.Frame(viz_page)
+        stack(self.bubble_options, pady=(0, 4))
+        stack(ttk.Label(self.bubble_options, text="大小字段（非负数值）", style="Muted.TLabel"))
+        self.size_combo = FieldPicker(self.bubble_options, self, self.size_var)
+        self.controls.append((self.size_combo, "bubble", "readonly"))
+        stack(self.size_combo, pady=(2, 4))
+        self.hue_label = stack(ttk.Label(viz_page, text="颜色分组（可选）", style="Muted.TLabel"))
+        self.hue_combo = FieldPicker(viz_page, self, self.hue_var, optional=True)
+        self.controls.append((self.hue_combo, "hue", "readonly"))
+        stack(self.hue_combo, pady=2)
+        self.multi_options = ttk.Frame(viz_page)
+        stack(self.multi_options, pady=4)
+        head = ttk.Frame(self.multi_options); stack(head)
+        head.columnconfigure(0, weight=1); head.columnconfigure(1, weight=1)
+        ttk.Label(head, text="数值特征（勾选多个）", style="Muted.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        self.viz_all_button = ttk.Button(head, text="全选", command=lambda: self.viz_features.select_all())
+        self.viz_all_button.grid(row=1, column=0, sticky="ew", padx=(0, 3), pady=(4, 4))
+        self.viz_clear_button = ttk.Button(head, text="清空", command=lambda: self.viz_features.clear())
+        self.viz_clear_button.grid(row=1, column=1, sticky="ew", padx=(3, 0), pady=(4, 4))
+        self.viz_features = CheckFieldList(self.multi_options, self, height=145, command=self._schedule_chart_preview)
+        stack(self.viz_features)
+        self.aggregation_var = tk.StringVar(value="mean")
+        self.aggregation_label = stack(ttk.Label(viz_page, text="数值汇总（Y 留空按记录数）", style="Muted.TLabel"))
+        self.aggregation_combo = self._combo(viz_page, self.aggregation_var, ["mean", "sum", "median", "count"], rule="aggregate")
+        stack(self.aggregation_combo, pady=2)
+        self.aggregation_var.trace_add("write", lambda *_: self._schedule_chart_preview())
+        self.kind_var.trace_add("write", self._chart_kind_changed)
+        for variable in (self.kind_var, self.x_var, self.y_var, self.size_var, self.hue_var):
             variable.trace_add("write", lambda *_: self._schedule_chart_preview())
+        self.color_var = tk.StringVar()
+        self.custom_colors_var = tk.StringVar()
+        self.chart_palette_var = tk.StringVar(value="Blues")
+        stack(ttk.Label(viz_page, text="配色方案", style="Muted.TLabel"), pady=(4, 0))
+        self.palette_row = palette_row = ttk.Frame(viz_page)
+        stack(palette_row, pady=(2, 0))
+        palette_combo = self._combo(palette_row, self.chart_palette_var,
+                                    ["Blues", "viridis", "plasma", "coolwarm", "tab10", "Set2", "muted", "pastel", "deep", "colorblind"], rule="data", width=10)
+        inline(palette_combo, stretch=True)
+        self._button(palette_row, "自定义颜色…", self.open_chart_colors, rule="data").grid(row=0, column=1, padx=(px(6), 0))
+        self.color_note_var = tk.StringVar(value="使用默认色盘")
+        stack(ttk.Label(viz_page, textvariable=self.color_note_var, style="Muted.TLabel", wraplength=px(280)), pady=(4, 0))
+        for variable in (self.color_var, self.custom_colors_var, self.chart_palette_var):
+            variable.trace_add("write", self._chart_colors_changed)
         stack(self._button(viz_page, "生成图表", self.draw_chart, rule="data", primary=True), pady=8)
         stack(self._button(viz_page, "保存图表图片", self.save_figure, rule="figure"))
         stack(self._button(viz_page, "复制图表到剪贴板", self.copy_chart, rule="figure"), pady=(6, 0))
@@ -479,18 +620,12 @@ class DataOmniApp:
         self.chart_title_var = tk.StringVar()
         self.chart_xlabel_var = tk.StringVar()
         self.chart_ylabel_var = tk.StringVar()
-        self.chart_palette_var = tk.StringVar(value="Blues")
         for label, variable in (("标题", self.chart_title_var), ("X 轴名称", self.chart_xlabel_var), ("Y 轴名称", self.chart_ylabel_var)):
             stack(ttk.Label(viz_page, text=label, style="Muted.TLabel"), pady=(4, 0))
             entry = ttk.Entry(viz_page, textvariable=variable)
             stack(entry, pady=(2, 0))
             self.controls.append((entry, "data", "normal"))
             variable.trace_add("write", lambda *_: self._schedule_chart_preview())
-        stack(ttk.Label(viz_page, text="配色方案", style="Muted.TLabel"), pady=(4, 0))
-        palette_combo = self._combo(viz_page, self.chart_palette_var,
-                                    ["Blues", "viridis", "Set2", "muted", "pastel", "deep", "colorblind"], rule="data")
-        stack(palette_combo, pady=(2, 0))
-        self.chart_palette_var.trace_add("write", lambda *_: self._schedule_chart_preview())
         dpi_row = ttk.Frame(viz_page)
         stack(dpi_row, pady=(6, 0))
         inline(ttk.Label(dpi_row, text="导出 DPI"))
@@ -499,6 +634,9 @@ class DataOmniApp:
         inline(self.chart_dpi)
         self.controls.append((self.chart_dpi, "figure", "normal"))
         stack(ttk.Label(viz_page, text="分类图按数量统计，最多展示 15 类；\n其余合并，缺失值不计入分类占比。", style="Muted.TLabel", wraplength=px(280)), pady=8)
+        # 所有表单行建完再隐藏动态行，避免 stack 复用被 grid_remove 排除的最后一行。
+        self.bubble_options.grid_remove()
+        self.multi_options.grid_remove()
 
         self.right = right = ttk.Frame(body, padding=(px(20), 0, 0, 0))
         right.grid(row=0, column=1, sticky="nsew")
@@ -513,7 +651,18 @@ class DataOmniApp:
             self.tabs.add(panel, text=text)
         self.preview_tab.columnconfigure(0, weight=1)
         self.preview_tab.rowconfigure(1, weight=1)
-        ttk.Label(self.preview_tab, text="预览前 10 行 · 清洗、建模与导出使用完整数据", style="Muted.TLabel").grid(row=0, column=0, sticky="w", pady=(0, px(8)))
+        preview_heading = ttk.Frame(self.preview_tab)
+        preview_heading.grid(row=0, column=0, sticky="ew", pady=(0, px(8)))
+        preview_heading.columnconfigure(0, weight=1)
+        ttk.Label(preview_heading, text="前 10 行预览 · 分析使用完整数据", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        self.header_actions = ttk.Frame(preview_heading)
+        self.header_actions.grid(row=1, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        self.translate_button = self._button(self.header_actions, "一键汉化", self.translate_headers, rule="data")
+        inline(self.translate_button, padx=(0, px(6)))
+        self.custom_header_button = self._button(self.header_actions, "自定义汉化", self.custom_headers, rule="data")
+        inline(self.custom_header_button)
+        self.restore_header_button = self._button(self.header_actions, "恢复原文", self.restore_headers, rule="data")
+        inline(self.restore_header_button, padx=(px(6), 0))
         self.preview_tabs = ttk.Notebook(self.preview_tab)
         self.preview_tabs.grid(row=1, column=0, sticky="nsew")
         self.preview_data_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
@@ -525,6 +674,7 @@ class DataOmniApp:
             self.preview_tabs.add(panel, text=text)
         self.data_tree = self._tree(self.preview_data_tab)
         self.schema_tree = self._tree(self.schema_tab)
+        self.data_tree.bind("<Double-1>", self._header_double_click, add=True)
         self.chart_tab.columnconfigure(0, weight=1)
         self.chart_tab.rowconfigure(0, weight=1)
         self.chart_empty = ttk.Label(self.chart_tab, text="选择图表类型和字段，然后点击「生成图表」。", style="Muted.TLabel", anchor="center")
@@ -536,7 +686,7 @@ class DataOmniApp:
         self.log.grid(row=0, column=0, sticky="nsew")
         self.model_panel = ModelPanel(self, self.model_tab)
         self._build_optimization_tab()
-        footer = ttk.Frame(self.root, padding=(px(24), px(6)), style="Status.TFrame")
+        footer = ttk.Frame(self.workbench_frame, padding=(px(24), px(6)), style="Status.TFrame")
         footer.grid(row=4, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
         self.status_var = tk.StringVar(value="就绪  |  所有处理在本地完成")
@@ -547,6 +697,15 @@ class DataOmniApp:
         self.spinner = ttk.Progressbar(footer, mode="indeterminate", length=px(100))
         self.spinner.grid(row=0, column=1, sticky="e")
         self.spinner.grid_remove()
+        self.guide_var = tk.StringVar()
+        self.guide_banner = ttk.Frame(footer, style="Status.TFrame")
+        self.guide_banner.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.guide_banner.columnconfigure(0, weight=1)
+        guide_label = ttk.Label(self.guide_banner, textvariable=self.guide_var, style="Status.TLabel", wraplength=px(800))
+        guide_label.grid(row=0, column=0, sticky="ew")
+        ttk.Button(self.guide_banner, text="结束引导", command=self.end_tutorial, style="Secondary.TButton").grid(row=0, column=1, sticky="e")
+        self.guide_banner.bind("<Configure>", lambda e: guide_label.configure(wraplength=max(px(400), e.width-px(160))))
+        self.guide_banner.grid_remove()
 
     def _build_optimization_tab(self):
         panel = self.optimization_tab
@@ -588,9 +747,13 @@ class DataOmniApp:
             parent.rowconfigure(0, weight=1)
             frame.grid(row=0, column=0, sticky="nsew")
         tree = ttk.Treeview(frame, show="headings", selectmode="browse")
+        table_column_guides(tree, lambda: self.colors, self.px)
         v = ttk.Scrollbar(frame, orient="vertical", command=tree.yview)
         h = ttk.Scrollbar(frame, orient="horizontal", command=tree.xview)
-        tree.configure(yscrollcommand=v.set, xscrollcommand=h.set)
+        def scroll_columns(*args):
+            h.set(*args)
+            tree.refresh_guides()
+        tree.configure(yscrollcommand=v.set, xscrollcommand=scroll_columns)
         tree.grid(row=0, column=0, sticky="nsew")
         v.grid(row=0, column=1, sticky="ns")
         h.grid(row=1, column=0, sticky="ew")
@@ -611,17 +774,21 @@ class DataOmniApp:
         tree.configure(columns=ids)
         font = tkfont.Font(root=self.root, family=self.font, size=-self.px(14))
         for ident, column in zip(ids, frame.columns):
-            tree.heading(ident, text=str(column))
+            tree.heading(ident, text=str(column), anchor="center")
             # 采样用于显示，不改变 DataFrame；长文本限制宽度，剩余列宽随容器分配。
             sample = [str(column)] + [str(v)[:80] for v in frame[column].head(40)]
             measured = max(font.measure(value) for value in sample) + self.px(32)
             width = max(self.px(100), min(self.px(300), measured))
-            tree.column(ident, width=width, minwidth=self.px(80), stretch=True)
+            numeric_column = is_numeric_dtype(frame[column]) and not is_bool_dtype(frame[column])
+            tree.column(ident, width=max(width, self.px(130)), minwidth=self.px(110), stretch=True,
+                        anchor="e" if numeric_column else "w")
         for i, row in enumerate(frame.itertuples(index=False, name=None)):
-            values = ["（缺失）" if pd.isna(v) else str(v)[:200] for v in row]
+            # 仅显示层加留白；数值右对齐时与下一列文本仍有稳定间距。
+            values = ["  "+("（缺失）" if pd.isna(v) else str(v)[:200])+"  " for v in row]
             tree.insert("", "end", values=values, tags=("even" if i % 2 == 0 else "odd",))
         tree.tag_configure("odd", background=self.colors["surface"])
         tree.tag_configure("even", background=self.colors["canvas"])
+        if hasattr(tree, "refresh_guides"): tree.refresh_guides()
         if hasattr(tree, "empty_state"):
             if len(frame):
                 tree.empty_state.grid_remove()
@@ -632,11 +799,19 @@ class DataOmniApp:
         data = self.session.current is not None
         rules = {"always": True, "data": data, "undo": self.session.previous is not None,
                  "figure": self.figure is not None, "custom": data and self.missing_var.get() == "自定义填充",
-                 "scatter": data and self.kind_var.get() == "散点图",
+                 "chart_x": data and CHART_TYPES[self.kind_var.get()] not in MULTI_KINDS,
+                 "chart_y": data and CHART_TYPES[self.kind_var.get()] in Y_KINDS,
+                 "hue": data and CHART_TYPES[self.kind_var.get()] in HUE_KINDS,
+                 "aggregate": data and CHART_TYPES[self.kind_var.get()] in OPTIONAL_Y | {"line", "area", "step", "stem"},
+                 "bubble": data and self.kind_var.get() == "气泡图",
                  "log": bool(self.session.operation_records),
                  "model_result": self.model_panel.result is not None if hasattr(self, "model_panel") else False}
         for widget, rule, normal in self.controls:
             widget.configure(state=normal if rules.get(rule, False) and not self.busy else "disabled")
+        if hasattr(self, "viz_features"):
+            self.viz_features.configure(state="normal" if data and not self.busy else "disabled")
+            for button in (self.viz_all_button, self.viz_clear_button):
+                button.configure(state="normal" if data and not self.busy else "disabled")
         if hasattr(self, "model_panel"):
             self.model_panel.sync()
 
@@ -708,9 +883,15 @@ class DataOmniApp:
                     self.fields.selection_set(i)
 
     def _discard_chart(self):
+        if self._chart_preview_after is not None:
+            self.root.after_cancel(self._chart_preview_after)
+            self._chart_preview_after = None
         if self.canvas:
             # Figure.clear 会通知工具栏，必须在销毁 Tk 控件前执行。
             self.figure.clear()
+            # draw_idle 由 Tk after_idle 调度；在销毁控件前用公开 API 完成待绘制任务。
+            # 否则测试/程序快速退出时 Tcl 仍可能调用已经删除的 idle_draw 命令。
+            self.canvas.get_tk_widget().update_idletasks()
             self.toolbar.destroy()
             self.canvas.get_tk_widget().destroy()
         self.canvas = self.figure = self.toolbar = None
@@ -746,12 +927,18 @@ class DataOmniApp:
         self.quality_bar["value"] = ratio * 100
         cols = list(frame.columns)
         numeric = [c for c in cols if is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c])]
-        for combo in (self.x_combo, self.y_combo):
+        for combo in (self.x_combo, self.y_combo, self.size_combo):
             combo.configure(values=cols)
+        self.hue_combo.configure(values=[""] + cols)
+        self.viz_features.set_fields(cols, selected=numeric, reasons=field_reasons(frame, self.kind_var.get(), "features"))
         if self.x_var.get() not in cols:
             self.x_var.set((numeric or cols or [""])[0])
         if self.y_var.get() not in cols:
             self.y_var.set((numeric[1:] or numeric or cols or [""])[0])
+        if self.size_var.get() not in cols:
+            self.size_var.set((numeric[2:] or numeric or cols or [""])[0])
+        if self.hue_var.get() not in cols:
+            self.hue_var.set("")
         self.log.configure(state="normal")
         self.log.delete("1.0", "end")
         self.log.insert("end", "\n\n".join(self.session.history))
@@ -762,11 +949,13 @@ class DataOmniApp:
         self._fill_tree(self.quality_compare_tree, comparison)
         self._fill_tree(self.operation_tree, records_frame(self.session.operation_records))
         self._discard_chart()
+        self._update_chart_fields()
         if hasattr(self, "model_panel"):
             self.model_panel.refresh()
         self._sync_controls()
 
     def _loaded(self, frame, source):
+        self.end_tutorial()
         self.session.load(frame, source)
         self.refresh()
         self.tabs.select(self.preview_tab)
@@ -803,7 +992,7 @@ class DataOmniApp:
         win.grab_set()
 
     def load_sample(self):
-        self.load_path(ROOT / "examples" / "iris.csv")
+        self.load_path(EXAMPLES_DIR / "iris.csv")
 
     def export_current(self):
         path = filedialog.asksaveasfilename(parent=self.root, title="导出当前完整数据", defaultextension=".csv", filetypes=[("CSV", "*.csv"), ("Excel XLSX", "*.xlsx")])
@@ -884,20 +1073,142 @@ class DataOmniApp:
     def draw_chart(self):
         self.guard(lambda: self._render_chart(select_tab=True))
 
+    def _chart_kind_changed(self, *_):
+        if not hasattr(self, "multi_options"): return
+        kind = CHART_TYPES[self.kind_var.get()]
+        if kind in OPTIONAL_Y and getattr(self, "_last_chart_kind", None) not in OPTIONAL_Y:
+            self.y_var.set("")
+        self._last_chart_kind = kind
+        self._update_chart_fields()
+        self._sync_controls()
+
+    def _update_chart_fields(self):
+        if getattr(self, "_updating_chart_fields", False): return
+        self._updating_chart_fields = True
+        try:
+            kind = CHART_TYPES[self.kind_var.get()]
+            frame = self.session.current
+            columns = list(frame.columns) if frame is not None else []
+            multi = kind in MULTI_KINDS
+            for widget in (self.x_field_label, self.x_combo):
+                widget.grid_remove() if multi else widget.grid()
+            for widget in (self.y_field_label, self.y_combo):
+                widget.grid() if kind in Y_KINDS else widget.grid_remove()
+            self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar"} else "X / 数值字段")
+            self.y_field_label.configure(text="Y / 数值字段（可留空按记录数）" if kind in OPTIONAL_Y else "Y / 数值字段")
+            self.bubble_options.grid() if kind == "bubble" else self.bubble_options.grid_remove()
+            for widget in (self.hue_label, self.hue_combo):
+                widget.grid() if kind in HUE_KINDS else widget.grid_remove()
+            self.multi_options.grid() if multi else self.multi_options.grid_remove()
+            aggregate = kind in OPTIONAL_Y | {"line", "area", "step", "stem"}
+            for widget in (self.aggregation_label, self.aggregation_combo):
+                widget.grid() if aggregate else widget.grid_remove()
+            for picker, role in ((self.x_combo, "x"), (self.y_combo, "y"), (self.size_combo, "size"), (self.hue_combo, "hue")):
+                values = ([""] if picker is self.hue_combo or (picker is self.y_combo and kind in OPTIONAL_Y) else [])+columns
+                picker.configure(values=values)
+                picker.set_reasons(field_reasons(frame, kind, role))
+            self.viz_features.set_reasons(field_reasons(frame, kind, "features"))
+        finally:
+            self._updating_chart_fields = False
+
+    def _chart_colors_changed(self, *_):
+        details = []
+        if self.color_var.get():
+            details.append("单色 " + self.color_var.get())
+        if self.custom_colors_var.get():
+            details.append(f"分类色 {len(self.custom_colors_var.get().split(','))} 色")
+        self.color_note_var.set(" / ".join(details) if details else "使用默认色盘")
+        self._schedule_chart_preview()
+
+    def open_chart_colors(self):
+        existing = getattr(self, "chart_colors_dialog", None)
+        if existing is not None and existing.win.winfo_exists():
+            existing.win.lift()
+            return
+        self.chart_colors_dialog = ChartColorsDialog(self)
+
+    def _change_headers(self, operation):
+        selected = [self.fields.get(i) for i in self.fields.curselection()]
+        target = self.model_panel.target_var.get()
+        features = self.model_panel.features.selected()
+        viz = self.viz_features.selected()
+        mapping = operation()
+        if not mapping:
+            self.status_var.set("没有需要变更的表头；未知字段保留原名")
+            return
+        for variable in (self.x_var, self.y_var, self.size_var, self.hue_var):
+            variable.set(mapping.get(variable.get(), variable.get()))
+        self.model_panel.target_var.set(mapping.get(target, target))
+        self.refresh()
+        for widget, names in ((self.fields, selected), (self.model_panel.features, features), (self.viz_features, viz)):
+            chosen = {mapping.get(n, n) for n in names}
+            widget.selection_clear(0, "end")
+            for i, name in enumerate(self.session.current.columns):
+                if name in chosen: widget.selection_set(i)
+        self.model_panel._exclude_target()
+        self.status_var.set(f"已更新 {len(mapping)} 个表头；数据值保留，旧分析已清除，请重新绘图/建模")
+
+    def translate_headers(self):
+        self.guard(lambda: self._change_headers(self.session.translate_headers))
+
+    def restore_headers(self):
+        self.guard(lambda: self._change_headers(self.session.restore_headers))
+
+    def _header_double_click(self, event):
+        if self.data_tree.identify_region(event.x, event.y) == "heading" and not self.busy:
+            column = self.data_tree.identify_column(event.x)
+            if column and self.session.current is not None:
+                self.custom_headers(int(column[1:])-1)
+                return "break"
+
+    def custom_headers(self, index=None):
+        if self.session.current is None: return
+        existing = getattr(self, "header_window", None)
+        if existing is not None and existing.winfo_exists():
+            existing.lift(); return
+        win = self.header_window = tk.Toplevel(self.root)
+        win.title("自定义汉化 / 字段名称")
+        win.transient(self.root)
+        panel = ttk.Frame(win, padding=self.px(20)); panel.grid(sticky="nsew")
+        ttk.Label(panel, text="修改列名不会改变数据；禁止空名称或重复名称。", style="Muted.TLabel").grid(row=0, column=0, columnspan=2, pady=(0, 12))
+        columns = list(self.session.current.columns)
+        selected = tk.StringVar(value=columns[index or 0])
+        value = tk.StringVar(value=str(selected.get()))
+        ttk.Label(panel, text="当前字段").grid(row=1, column=0, sticky="w")
+        combo = ttk.Combobox(panel, values=columns, textvariable=selected, state="readonly", width=28)
+        combo.grid(row=1, column=1, sticky="ew")
+        combo.bind("<<ComboboxSelected>>", lambda e: value.set(selected.get()))
+        ttk.Label(panel, text="新字段名").grid(row=2, column=0, sticky="w", pady=12)
+        entry = ttk.Entry(panel, textvariable=value, width=28); entry.grid(row=2, column=1, sticky="ew", pady=12)
+        def accept():
+            if self.busy: return
+            # 保留失败时的编辑窗口，用户可以修正后再次保存。
+            old = next((c for c in columns if str(c) == selected.get()), selected.get())
+            self._change_headers(lambda: self.session.rename_headers({old: value.get()}))
+            win.destroy()
+        ttk.Button(panel, text="保存字段名", command=lambda: self.guard(accept), style="Primary.TButton").grid(row=3, column=0, columnspan=2, sticky="ew")
+        self._apply_native_theme(win)
+        entry.focus_set()
+
     def _render_chart(self, *, select_tab=False):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
         figure = generate_chart(
-            self.session.current, self.kind_var.get(), self.x_var.get(), self.y_var.get(),
+            self.session.current, self.kind_var.get(), self.x_var.get(),
+            (self.y_var.get() or None) if CHART_TYPES[self.kind_var.get()] in Y_KINDS else None,
             title=self.chart_title_var.get().strip() or None,
             xlabel=self.chart_xlabel_var.get().strip() or None,
             ylabel=self.chart_ylabel_var.get().strip() or None,
-            palette=self.chart_palette_var.get())
+            palette=self.chart_palette_var.get(), color=self.color_var.get().strip() or None,
+            colors=[value.strip() for value in self.custom_colors_var.get().split(",") if value.strip()] or None,
+            size=self.size_var.get() if self.kind_var.get() == "气泡图" else None,
+            hue=(self.hue_var.get() or None) if CHART_TYPES[self.kind_var.get()] in HUE_KINDS else None,
+            features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
         self._discard_chart()
         self.chart_empty.grid_remove()
         self.figure = figure
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_tab)
-        self.toolbar = NavigationToolbar2Tk(self.canvas, self.chart_tab, pack_toolbar=False)
+        self.toolbar = chart_toolbar(self.canvas, self.chart_tab, self)
         self.toolbar.grid(row=1, column=0, sticky="ew")
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
         self._theme_figure(figure)
@@ -950,6 +1261,46 @@ class DataOmniApp:
         self.run_job("复制图表", lambda: copy_figure_to_clipboard(snapshot),
                      lambda _: self.status_var.set("图表已复制到系统剪贴板"))
 
+    def export_report(self):
+        if self.session.current is None:
+            self.status_var.set("请先导入数据")
+            messagebox.showinfo("生成分析报告", "请先导入数据", parent=self.root)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="生成分析报告", defaultextension=".docx",
+            initialfile=f"DataOmni_Analysis_Report_{datetime.now():%Y%m%d}.docx",
+            filetypes=[("Word 报告", "*.docx"), ("Markdown 报告", "*.md")])
+        if not path:
+            return
+        if Path(path).suffix.lower() not in (".docx", ".md"):
+            raise ValueError("报告仅支持 .docx 或 .md，请在保存对话框中选择对应格式。")
+        # 在主线程取得会话/指标及 Figure 快照；后台线程只接触 Agg 画布和文件。
+        # 不扫描工作区旧图，以免把其他会话、截图或过期模型混入本次分析。
+        exporter = ReportExporter(self.session, model_result=self.model_panel.result)
+        figures = []
+        if self.figure is not None:
+            figures.append((self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
+        if self.model_panel.result is not None:
+            figures.extend((f"{self.model_panel.result.algorithm}：{name}", deepcopy(figure))
+                           for name, figure in self.model_panel.result.figures.items())
+        for _name, figure in figures:
+            FigureCanvasAgg(figure)
+        def work():
+            try:
+                with tempfile.TemporaryDirectory(prefix="DataOmni-report-") as folder:
+                    for index, (name, figure) in enumerate(figures):
+                        image = Path(folder) / f"chart_{index:02d}.png"
+                        save_chart(figure, image, dpi=180)
+                        exporter.add_chart(ReportChart(name, image))
+                    return exporter.export(path)
+            finally:
+                for _name, figure in figures:
+                    figure.clear()
+        def success(output):
+            extra = "\n分享 Markdown 时，请同时携带同级图片资源目录。" if output.suffix.lower() == ".md" else ""
+            messagebox.showinfo("报告已生成", f"报告已保存至：\n{output}{extra}", parent=self.root)
+        self.run_job("生成分析报告", work, success)
+
     def export_clean_log(self):
         path = filedialog.asksaveasfilename(parent=self.root, title="导出清洗操作日志", defaultextension=".csv",
                                             filetypes=[("CSV", "*.csv"), ("TXT", "*.txt")])
@@ -968,6 +1319,13 @@ class DataOmniApp:
         if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
+        for picker in (self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
+            picker.close()
+        self.settings_frame.dispose()
+        # 窗口创建后立即退出时，尚未执行的表单绑定也必须在解释器销毁前取消。
+        for owner, after_id in self._layout_after_ids:
+            owner.after_cancel(after_id)
+        self._layout_after_ids.clear()
         for tip in self.tooltips:
             tip.hide()
         if self.update_monitor is not None:
@@ -982,55 +1340,92 @@ class DataOmniApp:
         self.root.destroy()
 
 
-class ThemeSettingsDialog:
-    """设置内即时预览主题，取消恢复，保存写入用户配置。"""
+class ChartColorsDialog:
+    """可预览的单色和分类色盘；系统颜色选择器只负责选色，应用后才提交。"""
     def __init__(self, app):
         self.app = app
-        self.previous = app.theme_key
+        px = app.px
         self.win = tk.Toplevel(app.root)
-        self.win.title("DataOmni 设置")
+        self.win.title("自定义图表颜色")
         self.win.transient(app.root)
         self.win.resizable(False, False)
         self.win.protocol("WM_DELETE_WINDOW", self.cancel)
-        panel = ttk.Frame(self.win, padding=24)
-        panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text="界面主题", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(panel, text=f"智数全析 DataOmni {__version__}", style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
-        ttk.Label(panel, text="选择浅色或深色工作表面；点击主题可即时预览。",
-                  style="Muted.TLabel").pack(anchor="w", pady=(4, 12))
-        self.selected = tk.StringVar(value=self.previous)
-        for key, spec in THEMES.items():
-            ttk.Radiobutton(panel, text=spec["label"], value=key, variable=self.selected,
-                            command=self.preview).pack(anchor="w", fill="x", pady=3)
+        panel = ttk.Frame(self.win, padding=px(24))
+        panel.grid(row=0, column=0, sticky="nsew")
+        panel.columnconfigure(1, weight=1)
+        ttk.Label(panel, text="自定义图表颜色", style="Section.TLabel").grid(row=0, column=0, columnspan=4, sticky="w")
+        ttk.Label(panel, text="单色用于柱状、分布、散点及无分类气泡；分类色用于饼图和按类别着色。",
+                  style="Muted.TLabel", wraplength=px(500)).grid(row=1, column=0, columnspan=4, sticky="w", pady=(px(6), px(16)))
+        self.use_single = tk.BooleanVar(value=bool(app.color_var.get()))
+        self.single = tk.StringVar(value=app.color_var.get() or "#0f62fe")
+        ttk.Checkbutton(panel, text="使用自定义单色", variable=self.use_single).grid(row=2, column=0, columnspan=4, sticky="w")
+        self._color_row(panel, 3, "单色", self.single, self.use_single)
+        self.use_multiple = tk.BooleanVar(value=bool(app.custom_colors_var.get()))
+        ttk.Checkbutton(panel, text="使用自定义分类色盘（不足时循环使用）", variable=self.use_multiple).grid(row=4, column=0, columnspan=4, sticky="w", pady=(px(14), px(4)))
+        values = [value.strip() for value in app.custom_colors_var.get().split(",") if value.strip()] or ["#0f62fe", "#ff832b", "#24a148"]
+        self.multiple = [tk.StringVar(value=value) for value in values]
+        for i, variable in enumerate(self.multiple):
+            self._color_row(panel, 5+i, f"分类色 {i+1}", variable, self.use_multiple)
+        row = 5 + len(self.multiple)
+        ttk.Label(panel, text="取消勾选可恢复下拉框的预设色盘；也可直接输入 #RRGGBB。",
+                  style="Muted.TLabel").grid(row=row, column=0, columnspan=4, sticky="w", pady=px(12))
         buttons = ttk.Frame(panel)
-        buttons.pack(fill="x", pady=(20, 0))
-        ttk.Button(buttons, text="取消", command=self.cancel).pack(side="right")
-        ttk.Button(buttons, text="保存", command=self.save, style="Primary.TButton").pack(side="right", padx=(0, 8))
+        buttons.grid(row=row+1, column=0, columnspan=4, sticky="e")
+        ttk.Button(buttons, text="取消", command=self.cancel).grid(row=0, column=0, padx=px(4))
+        ttk.Button(buttons, text="应用颜色", command=self.apply, style="Primary.TButton").grid(row=0, column=1, padx=px(4))
         app._apply_native_theme(self.win)
-        self.win.grab_set()
         self.win.update_idletasks()
-        self.win.minsize(app.px(360), self.win.winfo_reqheight())
+        self.win.geometry(f"+{app.root.winfo_rootx()+px(420)}+{app.root.winfo_rooty()+px(160)}")
+        self.win.grab_set()
 
-    def preview(self):
-        self.app.set_theme(self.selected.get())
-        self.app.status_var.set("主题预览中；保存后下次启动继续使用")
+    def _color_row(self, panel, row, label, variable, enabled):
+        px = self.app.px
+        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", padx=(0, px(12)), pady=px(4))
+        ttk.Entry(panel, textvariable=variable, width=16).grid(row=row, column=1, sticky="ew", pady=px(4))
+        swatch = tk.Canvas(panel, width=px(42), height=px(28), highlightthickness=0)
+        swatch.grid(row=row, column=2, padx=px(8))
+        patch = swatch.create_rectangle(0, 0, px(42), px(28), fill=variable.get(), outline="")
+        def preview(*_):
+            try:
+                swatch.itemconfigure(patch, fill=variable.get())
+            except tk.TclError:
+                pass
+        variable.trace_add("write", preview)
+        def choose():
+            initial = variable.get() if variable.get().startswith("#") else "#0f62fe"
+            try:
+                _rgb, chosen = colorchooser.askcolor(color=initial, parent=self.win, title=f"选择{label}")
+            except tk.TclError as exc:
+                self.app.error(ValueError(f"无法打开颜色选择器：{exc}"))
+                return
+            if chosen:
+                variable.set(chosen)
+                enabled.set(True)
+        button = ttk.Button(panel, text="选择颜色…", command=choose)
+        button.grid(row=row, column=3, padx=(px(4), 0))
+        if label == "单色":
+            self.single_choose_button = button
+        elif not hasattr(self, "first_palette_choose_button"):
+            self.first_palette_choose_button = button
+
+    def apply(self):
+        from matplotlib.colors import to_rgba
+        try:
+            single = self.single.get().strip() if self.use_single.get() else ""
+            multiple = [variable.get().strip() for variable in self.multiple] if self.use_multiple.get() else []
+            for color in ([single] if single else []) + multiple:
+                to_rgba(color)
+        except (ValueError, TypeError) as exc:
+            self.app.error(ValueError("请输入有效的颜色名称或 #RRGGBB：" + str(exc)))
+            return
+        self.app.color_var.set(single)
+        self.app.custom_colors_var.set(",".join(multiple))
+        self.app.status_var.set("图表颜色已应用，预览将自动刷新")
+        self.cancel()
 
     def cancel(self):
-        self.app.set_theme(self.previous)
-        self.app.status_var.set("主题更改已取消")
         self.win.destroy()
-        self.app.settings_window = None
-
-    def save(self):
-        try:
-            save_theme(self.selected.get())
-        except Exception as exc:
-            self.app.error(exc)
-            return
-        self.app.theme_key = self.selected.get()
-        self.app.status_var.set("界面主题已保存")
-        self.win.destroy()
-        self.app.settings_window = None
+        self.app.chart_colors_dialog = None
 
 
 class TxtConverterDialog:
@@ -1214,7 +1609,7 @@ def main():
     import sys
     # 独立验收入口同时随冻结程序分发，允许在没有 Python 的环境检查资源与功能。
     if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
-        from frozen_smoke import run
+        from tests.frozen_smoke import run
         return run(Path(sys.argv[2]))
     enable_windows_dpi()
     root = tk.Tk()

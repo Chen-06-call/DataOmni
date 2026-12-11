@@ -1,9 +1,13 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import unittest
 from pathlib import Path
 import shutil
 import uuid
 
-from ui_theme import DEFAULT_THEME, THEMES, load_theme, save_theme
+from src.ui.ui_theme import DEFAULT_THEME, THEMES, load_theme, save_theme
 
 
 class ThemePreferenceTests(unittest.TestCase):

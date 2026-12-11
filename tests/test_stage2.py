@@ -11,7 +11,7 @@ from pandas.testing import assert_frame_equal
 from sklearn.datasets import load_iris, load_diabetes, load_breast_cancer
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score, accuracy_score
 from sklearn.model_selection import train_test_split
-import model_trainer as mt
+import src.core.model_trainer as mt
 
 OUT = ROOT / "\u8349\u7a3f" / "release-validation" / "test-output"
 OUT.mkdir(parents=True, exist_ok=True)

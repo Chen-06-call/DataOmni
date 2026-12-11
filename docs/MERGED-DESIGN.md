@@ -1,5 +1,13 @@
 # DataOmni 设计契约
 
+0.2.0 报告入口：顶部工具栏新增文档线图标与「生成报告」极简文字，沿用现有主题和 500ms 中文 Tooltip。空会话保留入口并提示导入，格式选择使用原生保存框；后台运行沿用状态栏、按钮禁用与不确定进度条。UI 只获取 DataSession / Figure / ModelResult 快照，报告排版与文件处理属于独立 ReportExporter。Word 用原生标题/表格/内嵌 PNG/题注/页码，Markdown 使用同级资源目录相对引用，不创建新的数据或建模导出路径。
+
+新手教程（0.1.1）：HelpFrame 与工作台/设置在根窗口同一 Grid 单元堆叠，tkraise() 切换、不重建业务对象。沿用 IBM 主题、零圆角 Surface 卡片、4px 间距与中文字体，三列两行排列五个实际操作步骤和 FAQ；序号仅表达流程先后。示意图由 Canvas 按 DPI 和主题色绘制，无额外图片资源或依赖。1440×900 下全部内容可见，最低窗口下仅内容滚动，返回/体验操作固定。已有数据的体验确认留在页内；导入通过原异步接口，成功才替换数据，持续指引放在工作台底部。所有纯图标按钮以及两类 Matplotlib 导航栏统一为 500ms 中文 Tooltip，销毁/切页及时回收。
+
+当前工程位置：业务代码在 src/core，界面在 src/ui，静态资源在 assets，测试在 tests，本文件及历史报告统一在 docs。下文旧阶段的截图路径保留作历史证据；当前目录和设置视图验收见 STRUCTURE_SETTINGS_DELIVERY.md。
+
+本轮设置视图：根窗口同一 Grid 单元堆叠 WorkbenchFrame 与 SettingsFrame，使用 tkraise() 切换，覆盖工作台而不销毁。设置页采用标题/返回区、左侧四主题预览、右侧关于/手动检查更新/词典状态、底部取消与保存；颜色/字号/间距继续沿用现有四主题和 DPI。未保存返回等同取消并回滚，保存成功才写入现有偏好文件。切页保留会话、图表及模型实例。手动更新复用既有检查接口，在独立线程执行，结果在主线程呈现；无结果同时可能是网络不可用，界面不误报“已是最新版”。
+
 模式：IBM 单规范。候选 Airtable 的多色营销组件、Linear 的暗色布局不适合本项目表格工作台，均不采用，不引入辅助 token。主题设置仅切换 IBM 语义色在不同明暗表面上的映射，不改变品牌强调色与组件层级。
 
 主来源：`C:/Users/陈/.codex/skills/design-fusion/design-md/ibm/DESIGN.md` 的 Colors、Typography、Layout、Components、Do's and Don'ts。
@@ -36,3 +44,14 @@ DataOmni.ico 为代码生成的多尺寸数据柱图标（16–256 像素），�
 自检：单一品牌色、4px 基座、零圆角、语义色全部来自主规范；无辅助映射，布局与产品流程一致。已通过 1440×900、1120×760、1040×700 三档 Tk 窗口视觉审计，截图记录在 `D:/Class/PythonDataAnalysisAndVisualization/DataOmni/草稿/screenshots/ui_refresh_wide.png`、`ui_refresh_narrow.png`、`ui_refresh_min.png`；主题设置另有即时预览、取消回滚和保存重读烟测。
 
 本轮新增验证：`modern_1440x900.png`、`modern_1920x1080.png`、`modern_maximized.png`、`modern_dpi_125.png`、`modern_dpi_150.png`、`modern_table.png`、`modern_dark.png`、`modern_model.png`。125%/150% 为 Tk 布局倍率模拟，不更改 Windows 设置；175% 为本机实际系统缩放，最大化客户区为 3072×1810。布局记录和自动化验证位于草稿/modern-ui；完整边界见 UI_MODERNIZATION_REPORT.md。
+
+
+## 0.3.0 可视化交互约定
+
+- 延续四套主题、DPI 与固定左栏/伸缩结果区，新增功能复用原工作台分区和图表工具栏。
+- 特征复选控件 CheckFieldList 使用 Canvas + ttk.Checkbutton，并提供滚动、全选/清空、逐字段禁用和 Tooltip；建模标签/按钮分两行避免挤占右侧结果区。
+- 单字段 FieldPicker 使用可禁用 Radio 列表代替不支持逐项禁用的 Combobox；仍绑定原 StringVar，全部字段可见，禁止项灰显。业务 API 保留独立输入校验。
+- 可视化参数按图种显示：分类/数值 X/Y、大小、颜色分组、汇总方式、多变量勾选。隐藏参数不传给无关图表，避免遗留值污染图形。
+- 三态表头组放在预览说明下方，双击表头可改名；变更后保留数据/日志/撤销，刷新全部字段并清除过期分析。
+- 表格使用居中加粗表头、数值右对齐/文本左对齐、留白和浅色列线；列线独立显示层，不改变 DataFrame 值。颜色取当前主题 token。
+- 散点矩阵图例放在子图外，热力图按可用画布伸展，避免图例遮挡和固定方形造成大面积空白。

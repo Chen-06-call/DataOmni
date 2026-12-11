@@ -72,3 +72,18 @@ def save_theme(theme: str, path: str | Path | None = None) -> Path:
     temporary.write_text(json.dumps({"theme": theme}, ensure_ascii=False, indent=2), encoding="utf-8")
     temporary.replace(target)
     return target
+def style_data_tables(style, colors, font, px):
+    """表头分割、边框和横向留白统一使用主题 token，四主题即时同步。"""
+    style.configure("Treeview", background=colors["canvas"], fieldbackground=colors["canvas"],
+                    foreground=colors["ink"], rowheight=px(34), borderwidth=1, relief="solid",
+                    bordercolor=colors["border"], lightcolor=colors["border"], darkcolor=colors["border"],
+                    padding=(0, 0))
+    style.layout("Treeview", [("Treeview.field", {"sticky": "nswe", "border": "1", "children": [
+        ("Treeview.padding", {"sticky": "nswe", "children": [("Treeview.treearea", {"sticky": "nswe"})]})]})])
+    style.configure("Treeview.Heading", font=(font, -px(13), "bold"), background=colors["surface"],
+                    foreground=colors["ink"], padding=(px(14), px(9)), borderwidth=1, relief="raised",
+                    bordercolor=colors["border"], lightcolor=colors["border"], darkcolor=colors["border"])
+    style.map("Treeview.Heading", background=[("active", colors["surface_alt"])])
+    style.map("Treeview", background=[("selected", colors["brand"])],
+              foreground=[("selected", colors["selection_fg"])])
+

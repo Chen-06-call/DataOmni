@@ -1,3 +1,7 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import json
 from pathlib import Path
 import tempfile
@@ -6,9 +10,9 @@ import unittest
 from unittest.mock import patch
 
 import build
-from main_gui import DataOmniApp
-from updater import UpdateInfo
-from version import __version__
+from src.ui.main_gui import DataOmniApp
+from src.core.updater import UpdateInfo
+from src.version import __version__
 
 
 class ReleaseTests(unittest.TestCase):
@@ -44,9 +48,9 @@ class ReleaseGuiTests(unittest.TestCase):
     def test_version_and_repeated_settings(self):
         self.assertIn(__version__, self.root.title())
         self.app.open_settings()
-        first = self.app.settings_window
+        first = self.app.settings_frame
         self.app.open_settings()
-        self.assertIs(first, self.app.settings_window)
+        self.assertIs(first, self.app.settings_frame)
         first.cancel()
 
     def test_update_prompt_browser_only_on_click(self):
@@ -60,13 +64,15 @@ class ReleaseGuiTests(unittest.TestCase):
                 yield widget
                 for child in widget.winfo_children():
                     yield from walk(child)
-            button = next(widget for widget in walk(self.root)
+            # 设置页也有下载按钮；此测试应操作新版本提示本身，不能误选隐藏的设置按钮。
+            prompt = next(child for child in self.root.winfo_children() if isinstance(child, tk.Toplevel))
+            button = next(widget for widget in walk(prompt)
                           if isinstance(widget, ttk.Button) and widget.cget("text") == "前往下载新版本")
             button.invoke()
             browser.assert_called_once_with(info.download_url)
 
     def test_startup_monitor_canceled_on_close(self):
-        with patch("updater.check_for_update", return_value=None):
+        with patch("src.core.updater.check_for_update", return_value=None):
             self.app.start_update_check()
             monitor = self.app.update_monitor
             self.app.start_update_check()

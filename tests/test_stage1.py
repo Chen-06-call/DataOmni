@@ -8,10 +8,10 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import pandas as pd
 from pandas.testing import assert_frame_equal
-import file_converter as fc
-import data_cleaner as dc
-from data_session import DataSession
-from chart_generator import generate_chart, save_chart
+import src.core.file_converter as fc
+import src.core.data_cleaner as dc
+from src.core.data_session import DataSession
+from src.core.chart_generator import generate_chart, save_chart
 
 OUT = ROOT / "\u8349\u7a3f" / "release-validation" / "stage1-output"
 OUT.mkdir(parents=True, exist_ok=True)

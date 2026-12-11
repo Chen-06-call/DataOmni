@@ -1,0 +1,202 @@
+"""无 pyplot 全局状态的图表接口，可独立测试或嵌入 Tkinter。"""
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import seaborn as sns
+from matplotlib import font_manager, rc_context
+from matplotlib.figure import Figure
+from matplotlib.colors import to_rgba
+from pandas.api.types import is_numeric_dtype, is_bool_dtype
+
+CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线图": "box", "散点图": "scatter",
+               "小提琴图": "violin", "气泡图": "bubble",
+               "分组柱状图": "grouped_bar", "堆叠柱状图": "stacked_bar", "条形图": "barh",
+               "折线图": "line", "面积图": "area", "环形图": "donut",
+               "相关性热力图": "heatmap", "散点矩阵图": "pairplot", "雷达图": "radar", "树状图": "treemap",
+               "密度图": "kde", "累积分布图": "ecdf", "抖动散点图": "strip", "蜂群图": "swarm",
+               "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem"}
+
+
+def _colors(palette, count, custom=None):
+    try:
+        if custom is not None:
+            if isinstance(custom, str) or not len(custom):
+                raise ValueError("自定义色盘应为非空颜色列表。")
+            values = [to_rgba(value) for value in custom]
+            return [values[i % len(values)] for i in range(count)]
+        return sns.color_palette(palette, n_colors=count)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"无效的颜色或配色方案：{exc}") from exc
+
+
+def _numeric(frame, columns):
+    for column in columns:
+        if not is_numeric_dtype(frame[column]) or is_bool_dtype(frame[column]):
+            raise ValueError(f"「{column}」需要是数值字段。")
+
+
+def _advanced_chart(frame, kind, x, y, size, hue, palette, color, colors, ax):
+    """新图表独立处理输入，不改变旧五图的统计和缺失值口径。"""
+    required = [x, y] + ([size] if kind == "bubble" else []) + ([hue] if hue and kind == "bubble" else [])
+    if any(column not in frame for column in required):
+        raise ValueError("请选择有效的 X、Y 字段；气泡图还需要大小字段。")
+    numeric = [x, y, size] if kind == "bubble" else [y]
+    _numeric(frame, numeric)
+    mask = frame[list(dict.fromkeys(numeric))].replace([np.inf, -np.inf], np.nan).notna().all(axis=1)
+    if kind == "violin":
+        mask &= frame[x].notna()
+    valid = frame.loc[mask]
+    if valid.empty:
+        raise ValueError("所选字段没有可绘制的有效数据。")
+    dropped = len(frame)-len(valid)
+    if kind == "violin":
+        local = pd.DataFrame({"_category": valid[x].astype(str).to_numpy(), "_value": valid[y].to_numpy()})
+        groups = list(local["_category"].unique())
+        if len(groups) > 30:
+            raise ValueError("小提琴图最多展示 30 个分类，请先筛选分类字段。")
+        if color is not None:
+            sns.violinplot(data=local, x="_category", y="_value", color=color, saturation=1,
+                           cut=0, inner="box", density_norm="width", ax=ax)
+        else:
+            sns.violinplot(data=local, x="_category", y="_value", hue="_category", legend=False,
+                           palette=dict(zip(groups, _colors(palette, len(groups), colors))), saturation=1,
+                           cut=0, inner="box", density_norm="width", ax=ax)
+        # 样本太少或常数分组没有可估计的核密度，用原始点保留这些组的可见性。
+        counts = local.groupby("_category")["_value"].nunique()
+        sparse = local[local["_category"].isin(counts[counts < 2].index)]
+        if not sparse.empty:
+            sns.stripplot(data=sparse, x="_category", y="_value", order=groups,
+                          color=color or "#0f62fe", jitter=False, ax=ax)
+        if len(groups) > 8:
+            ax.tick_params(axis="x", labelrotation=30)
+    else:
+        if (valid[size] < 0).any():
+            raise ValueError("气泡大小字段不能包含负数；请先清洗或另选字段。")
+        if not (valid[size] > 0).any():
+            raise ValueError("气泡大小字段至少需要一个正数。")
+        # 图例标题不能以下划线开头，否则 Matplotlib 会自动把它当作隐藏标签。
+        local = pd.DataFrame({"坐标X": valid[x].to_numpy(), "坐标Y": valid[y].to_numpy(), "气泡大小": valid[size].to_numpy()})
+        options = {"color": color or _colors(palette, 1, colors)[0]}
+        if hue:
+            local["着色分类"] = valid[hue].astype("string").fillna("（缺失）").to_numpy()
+            groups = list(local["着色分类"].unique())
+            if len(groups) > 30:
+                raise ValueError("分类着色最多支持 30 类，请另选着色字段。")
+            options = {"hue": "着色分类", "palette": dict(zip(groups, _colors(palette, len(groups), colors)))}
+        sns.scatterplot(data=local, x="坐标X", y="坐标Y", size="气泡大小", sizes=(40, 600),
+                        alpha=.75, edgecolor="white", linewidth=.5, ax=ax, **options)
+        legend = ax.get_legend()
+        if legend is not None:
+            for text in legend.get_texts():
+                text.set_text({"气泡大小": f"大小：{size}", "着色分类": f"分类：{hue}"}.get(text.get_text(), text.get_text()))
+        ax.text(.99, 1.01, "大小按相对面积映射（40–600）", transform=ax.transAxes,
+                ha="right", fontsize=9, color="#525252")
+    ax.set_xlabel(x)
+    ax.set_ylabel(y)
+    ax.grid(axis="y", alpha=.2)
+    if dropped:
+        ax.text(.01, 1.01, f"已略过 {dropped} 行缺失或非有限值", transform=ax.transAxes,
+                fontsize=9, color="#525252")
+
+
+def _font():
+    installed = {f.name for f in font_manager.fontManager.ttflist}
+    return next((f for f in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "DejaVu Sans") if f in installed), "DejaVu Sans")
+
+
+def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
+                   *, title: str | None = None, xlabel: str | None = None,
+                   ylabel: str | None = None, palette: str = "Blues",
+                   top_n: int = 15, color: str | None = None, colors=None,
+                   size: str | None = None, hue: str | None = None,
+                   features=None, aggregation=None) -> Figure:
+    kind = CHART_TYPES.get(kind, kind)
+    if kind not in CHART_TYPES.values():
+        raise ValueError("不支持的图表类型。")
+    from src.core.extended_charts import EXTENDED_KINDS, generate_extended
+    if kind in EXTENDED_KINDS or (kind in {"pie", "bar"} and ((y and aggregation is not None) or hue)) or (kind in {"scatter", "box", "hist"} and hue):
+        if frame.empty:
+            raise ValueError("当前数据为空，请导入或恢复数据。")
+        with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+            return generate_extended(frame, kind, x, y, size=size, hue=hue, features=features,
+                                     aggregation=aggregation or "mean", palette=palette, color=color, colors=colors,
+                                     title=title or next((label for label, value in CHART_TYPES.items() if value == kind), kind),
+                                     xlabel=xlabel, ylabel=ylabel, top_n=top_n)
+    if x not in frame or (kind == "scatter" and y not in frame):
+        raise ValueError("请选择有效的图表字段；散点图需要 X、Y 两个字段。")
+    if frame.empty:
+        raise ValueError("当前数据为空，请导入或恢复数据。")
+    if color is not None:
+        try:
+            to_rgba(color)
+        except (ValueError, TypeError) as exc:
+            raise ValueError("单色必须是有效的颜色名称或 #RRGGBB。") from exc
+    if colors is not None:
+        _colors(palette, 1, colors)
+    with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+        fig = Figure(figsize=(8, 4.8), dpi=100, layout="constrained")
+        ax = fig.add_subplot(111)
+        if kind in {"violin", "bubble"}:
+            _advanced_chart(frame, kind, x, y, size, hue, palette, color, colors, ax)
+        elif kind in {"pie", "bar"}:
+            if top_n < 2:
+                raise ValueError("展示类别数至少为 2。")
+            counts = frame[x].dropna().astype(str).value_counts()
+            if counts.empty:
+                raise ValueError("所选字段全部缺失，无法绘图。")
+            if len(counts) > top_n:
+                others = int(counts.iloc[top_n - 1:].sum())
+                counts = counts.iloc[:top_n - 1]
+                label = "其余类别（合并）"
+                while label in counts.index:
+                    label += "*"
+                counts.loc[label] = others
+            chart_colors = [color]*len(counts) if kind == "bar" and color else _colors(palette, len(counts), colors)
+            if kind == "pie":
+                ax.pie(counts, labels=counts.index, autopct="%1.1f%%", startangle=90,
+                       colors=chart_colors, wedgeprops={"edgecolor": "white"})
+                ax.set_aspect("equal")
+            else:
+                ax.bar(range(len(counts)), counts.to_numpy(), color=chart_colors)
+                ax.set_xticks(range(len(counts)), counts.index, rotation=35, ha="right")
+                ax.set_ylabel(ylabel or "数量")
+                ax.set_xlabel(xlabel or x)
+        else:
+            cols = list(dict.fromkeys([x, y] if kind == "scatter" else [x]))
+            for col in cols:
+                if not is_numeric_dtype(frame[col]) or is_bool_dtype(frame[col]):
+                    raise ValueError(f"「{col}」需要是数值字段。")
+            clean = frame[cols].replace([np.inf, -np.inf], np.nan).dropna()
+            if clean.empty:
+                raise ValueError("所选字段没有可绘制的有限数值。")
+            if kind == "hist":
+                sns.histplot(data=clean, x=x, bins="auto", color=color or _colors(palette, 1, colors)[0], ax=ax)
+                ax.set_ylabel(ylabel or "频数")
+            elif kind == "box":
+                sns.boxplot(data=clean, y=x, color=color or _colors(palette, 1, colors)[0], ax=ax)
+            else:
+                ax.scatter(clean[x], clean[y], s=30, alpha=0.65,
+                           c=[color or _colors(palette, 1, colors)[0]], edgecolors="none")
+                ax.set_xlabel(xlabel or x)
+                ax.set_ylabel(ylabel or y)
+            ax.grid(axis="y", alpha=0.2)
+            dropped = len(frame) - len(clean)
+            if dropped:
+                ax.text(0.99, 1.01, f"已略过 {dropped} 行缺失或非有限值", transform=ax.transAxes,
+                        ha="right", fontsize=9, color="#525252")
+        ax.set_title(title or f"{x}" + (f" 与 {y}" if kind in {"scatter", "violin", "bubble"} else ""), loc="left", pad=16)
+        if xlabel and kind not in {"pie", "bar", "scatter"}:
+            ax.set_xlabel(xlabel)
+        if ylabel and kind not in {"pie", "scatter"}:
+            ax.set_ylabel(ylabel)
+        return fig
+
+
+def save_chart(figure: Figure, path: str | Path, dpi: int = 180) -> Path:
+    path = Path(path)
+    if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".svg", ".pdf"}:
+        raise ValueError("图片格式支持 PNG、JPG、SVG 或 PDF。")
+    # 保留当前图表主题；强制白底会让深色主题的浅色标题/刻度在导出时不可见。
+    figure.savefig(path, dpi=dpi, bbox_inches="tight", facecolor=figure.get_facecolor())
+    return path

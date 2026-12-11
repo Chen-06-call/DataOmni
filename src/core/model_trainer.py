@@ -30,8 +30,8 @@ from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 from sklearn.model_selection import train_test_split
 
-from chart_generator import _font, save_chart
-from file_converter import export_data
+from src.core.chart_generator import _font, save_chart
+from src.core.file_converter import export_data
 
 
 @dataclass

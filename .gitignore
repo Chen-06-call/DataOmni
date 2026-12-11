@@ -12,12 +12,15 @@ venv/
 *.spec
 /.build-deps/
 
+# 新增：zip 压缩包
+*.zip
+
 # 验证输出只保留在本地；不全局忽略 CSV/图片，保留 examples 与 docs 资源
 /草稿/
 *.log
-/tests/*-output/
-/tests/.theme-*/
-/tests/.tmp*/
+/tests/_-output/
+/tests/.theme-_/
+/tests/.tmp_/
 /tmp*.csv
 /tmp*.xlsx
 /tmp*.png
@@ -35,3 +38,6 @@ preferences.json
 Thumbs.db
 Desktop.ini
 .DS_Store
+
+release/
+assets/stardict.db

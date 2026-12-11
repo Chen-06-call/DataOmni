@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT))
 import pandas as pd
 from pandas.testing import assert_frame_equal
 from sklearn.datasets import load_iris, load_diabetes
-from main_gui import DataOmniApp
+from src.ui.main_gui import DataOmniApp
 
 OUT = ROOT / "\u8349\u7a3f" / "release-validation" / "gui-output"
 OUT.mkdir(parents=True, exist_ok=True)
@@ -103,7 +103,7 @@ class GuiTests(unittest.TestCase):
                     directory.mkdir(parents=True, exist_ok=True)
                     self.panel.format_var.set(fmt)
                     live_canvas = self.panel.canvas
-                    with patch("model_gui.filedialog.askdirectory", return_value=str(directory)):
+                    with patch("src.ui.model_gui.filedialog.askdirectory", return_value=str(directory)):
                         self.panel.save_figures()
                         self.wait_job()
                     self.assertIs(self.panel.canvas, live_canvas)
@@ -126,7 +126,7 @@ class GuiTests(unittest.TestCase):
         def fail(*args, **kwargs):
             time.sleep(.4)
             raise ValueError("验收：模拟后台输入校验失败")
-        with patch("model_gui.trainer.train_classification", side_effect=fail):
+        with patch("src.ui.model_gui.trainer.train_classification", side_effect=fail):
             self.panel.start()
             self.root.after(10, beat)
             self.wait_job()
@@ -185,7 +185,7 @@ class GuiTests(unittest.TestCase):
             self.app.draw_chart()
             self.root.update()
             target = OUT / ("基础-" + kind + ".png")
-            with patch("main_gui.filedialog.asksaveasfilename", return_value=str(target)):
+            with patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.save_figure()
                 self.wait_job()
             self.assertGreater(target.stat().st_size, 1000)
@@ -212,7 +212,7 @@ class GuiTests(unittest.TestCase):
 
         for suffix in ("csv", "txt"):
             target = OUT / ("清洗日志." + suffix)
-            with mock_patch("main_gui.filedialog.asksaveasfilename", return_value=str(target)):
+            with mock_patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.export_clean_log()
                 self.wait_job()
             self.assertGreater(target.stat().st_size, 20)
@@ -234,16 +234,16 @@ class GuiTests(unittest.TestCase):
         self.assertEqual(self.app.figure.axes[0].get_xlabel(), "横轴说明")
         for suffix in ("png", "jpg", "svg"):
             target = OUT / ("高清样式." + suffix)
-            with mock_patch("main_gui.filedialog.asksaveasfilename", return_value=str(target)):
+            with mock_patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(target)):
                 self.app.chart_dpi_var.set("450")
                 self.app.save_figure()
                 self.wait_job()
             self.assertGreater(target.stat().st_size, 1000)
 
-        from optimization_support import summarize_quality
+        from src.core.optimization_support import summarize_quality
         metrics = summarize_quality(self.app.session.current)
         self.assertEqual(metrics["缺失值数量"], 1)
-        with mock_patch("optimization_support.platform.system", return_value="Linux"):
+        with mock_patch("src.core.optimization_support.platform.system", return_value="Linux"):
             self.app.copy_chart()
             self.wait_job()
         self.assertTrue(self.errors)
@@ -261,7 +261,7 @@ class GuiTests(unittest.TestCase):
         self.assertIsNotNone(dlg.preview_signature)
         for suffix in ("csv", "xlsx"):
             target = OUT / ("TXT完整转换." + suffix)
-            with patch("main_gui.filedialog.asksaveasfilename", return_value=str(target)):
+            with patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(target)):
                 dlg.export()
                 self.wait_job()
             self.assertEqual(len((pd.read_csv if suffix == "csv" else pd.read_excel)(target)), 15)

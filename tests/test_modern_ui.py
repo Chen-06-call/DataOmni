@@ -1,4 +1,8 @@
 """现代化界面的真实 Tk 布局检查；不修改系统缩放与用户偏好。"""
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import json
 from pathlib import Path
 import tkinter as tk
@@ -8,8 +12,8 @@ from unittest.mock import patch
 
 import pandas as pd
 from PIL import Image
-from main_gui import DataOmniApp, ROOT
-from ui_theme import THEMES
+from src.ui.main_gui import DataOmniApp, ROOT
+from src.ui.ui_theme import THEMES
 
 
 class ModernUiTests(unittest.TestCase):
@@ -17,7 +21,7 @@ class ModernUiTests(unittest.TestCase):
         self.root = tk.Tk()
         self.errors = []
         self.root.report_callback_exception = lambda kind, value, trace: self.errors.append(str(value))
-        self.pref_patch = patch("main_gui.load_theme", return_value="ibm_light")
+        self.pref_patch = patch("src.ui.main_gui.load_theme", return_value="ibm_light")
         self.pref_patch.start()
         self.app = DataOmniApp(self.root, ui_scale=1)
         self.root.update()
@@ -65,7 +69,7 @@ class ModernUiTests(unittest.TestCase):
         self.assertEqual(self.app.data_tree.item(self.app.data_tree.get_children()[1], "tags"), ("odd",))
 
     def test_tooltip_focus_lifecycle_and_icon_callbacks(self):
-        self.assertEqual(len(self.app.toolbar_buttons), 7)
+        self.assertEqual(set(self.app.toolbar_buttons), {"open", "convert", "table", "settings", "help", "report", "undo", "reset", "export"})
         for key, (button, label, _, _) in self.app.toolbar_buttons.items():
             self.assertTrue(button.cget("image"), key)
             self.assertTrue(button.cget("command"), key)
@@ -133,11 +137,11 @@ class ModernUiTests(unittest.TestCase):
         self.assertGreater(sizes[-1]-sizes[0], 800)
 
     def test_multi_resolution_icon_and_build_resources(self):
-        with Image.open(ROOT / "DataOmni.ico") as image:
+        with Image.open(ROOT / "assets" / "DataOmni.ico") as image:
             self.assertEqual(image.format, "ICO")
             self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= image.ico.sizes())
         build = (ROOT / "build.py").read_text(encoding="utf-8")
-        self.assertIn('"--icon", ROOT / "DataOmni.ico"', build)
+        self.assertIn('"--icon", ROOT / "assets" / "DataOmni.ico"', build)
         self.assertIn("'assets'};assets", build)
 
 

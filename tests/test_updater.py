@@ -1,3 +1,7 @@
+import sys
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
 import json
 import threading
 import time
@@ -6,9 +10,9 @@ import unittest
 from unittest.mock import Mock, patch
 
 from build import manifest
-from updater import (MAX_MANIFEST_BYTES, UPDATE_URL, UpdateInfo, UpdateMonitor,
+from src.core.updater import (MAX_MANIFEST_BYTES, UPDATE_URL, UpdateInfo, UpdateMonitor,
                      check_for_update, parse_manifest, version_tuple)
-from version import __version__, RELEASE_NOTES
+from src.version import __version__, RELEASE_NOTES
 
 
 class UpdaterTests(unittest.TestCase):
@@ -49,18 +53,18 @@ class UpdaterTests(unittest.TestCase):
         major, minor, patch_version = version_tuple(__version__)
         newer = f"{major}.{minor}.{patch_version + 1}"
         for remote, expected in ((__version__, False), (newer, True), ("0.0.0", False)):
-            with patch("updater.urlopen", return_value=self.response(self.payload(remote))) as request:
+            with patch("src.core.updater.urlopen", return_value=self.response(self.payload(remote))) as request:
                 self.assertEqual(check_for_update() is not None, expected)
                 self.assertEqual(request.call_args.kwargs["timeout"], 5)
                 self.assertEqual(request.call_args.args[0].full_url, UPDATE_URL)
-        with patch("updater.urlopen", return_value=self.response(self.payload("0.0.1"))):
+        with patch("src.core.updater.urlopen", return_value=self.response(self.payload("0.0.1"))):
             self.assertIsNone(check_for_update("1.0.0"))
 
     def test_failures_silent(self):
         for error in (TimeoutError("offline"), OSError("network")):
-            with patch("updater.urlopen", side_effect=error):
+            with patch("src.core.updater.urlopen", side_effect=error):
                 self.assertIsNone(check_for_update())
-        with patch("updater.urlopen", return_value=self.response(b"bad json")):
+        with patch("src.core.updater.urlopen", return_value=self.response(b"bad json")):
             self.assertIsNone(check_for_update())
 
     def test_background_delivery_and_close(self):

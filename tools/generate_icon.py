@@ -16,9 +16,9 @@ def generate(root):
     rect((172, 54, 208, 198), "#ffffff")
     rect((48, 216, 208, 225), "#a6c8ff")
     image = image.resize((256, 256), Image.Resampling.LANCZOS)
-    image.save(root / "DataOmni.ico", sizes=[(n, n) for n in (16, 20, 24, 32, 48, 64, 128, 256)])
     assets = root / "assets"
     assets.mkdir(exist_ok=True)
+    image.save(assets / "DataOmni.ico", sizes=[(n, n) for n in (16, 20, 24, 32, 48, 64, 128, 256)])
     image.save(assets / "DataOmni.png")
 
 

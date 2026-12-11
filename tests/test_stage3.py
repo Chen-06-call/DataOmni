@@ -9,9 +9,9 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from chart_generator import generate_chart, save_chart
-from data_session import DataSession
-from optimization_support import (build_operation_record, compare_quality,
+from src.core.chart_generator import generate_chart, save_chart
+from src.core.data_session import DataSession
+from src.core.optimization_support import (build_operation_record, compare_quality,
                                   export_operation_log, records_frame,
                                   summarize_quality)
 

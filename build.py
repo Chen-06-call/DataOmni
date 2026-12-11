@@ -12,7 +12,7 @@ import subprocess
 import sys
 from datetime import datetime
 
-from version import __version__, RELEASE_DATE, RELEASE_NOTES, DOWNLOAD_URL
+from src.version import __version__, RELEASE_DATE, RELEASE_NOTES, DOWNLOAD_URL
 
 ROOT = Path(__file__).resolve().parent
 ARTIFACT_NAMES = {"DataOmni.exe", "DataOmni.exe.sha256", "DataOmni-Setup.exe", "update.json"}
@@ -129,12 +129,15 @@ def main():
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noconsole",
          "--name", "DataOmni", "--distpath", candidate, "--workpath", work / "work",
          "--specpath", work, "--version-file", version_file,
-         "--icon", ROOT / "DataOmni.ico",
-         "--add-data", f"{ROOT / 'DataOmni.ico'};.",
+         "--paths", ROOT,
+         "--icon", ROOT / "assets" / "DataOmni.ico",
          "--add-data", f"{ROOT / 'assets'};assets",
-         "--add-data", f"{ROOT / 'examples'};examples", "--hidden-import", "openpyxl",
+         "--collect-data", "docx",
+         "--hidden-import", "openpyxl",
          "--hidden-import", "xlrd", "--hidden-import", "sklearn.utils._cython_blas",
-         ROOT / "main_gui.py"], env=env)
+         "--hidden-import", "matplotlib.backends.backend_svg",
+         "--hidden-import", "matplotlib.backends.backend_pdf",
+         ROOT / "src" / "ui" / "main_gui.py"], env=env)
     exe = candidate / "DataOmni.exe"
     smoke_exe(exe, work / "isolated-smoke")
     (candidate / "DataOmni.exe.sha256").write_text(f"{sha256(exe)}  DataOmni.exe\n", encoding="utf-8")

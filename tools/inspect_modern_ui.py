@@ -9,7 +9,7 @@ import time
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
-from main_gui import DataOmniApp
+from src.ui.main_gui import DataOmniApp
 import tkinter as tk
 from PIL import ImageGrab
 

@@ -1,8 +1,8 @@
 ; 当前用户安装，无需管理员权限；卸载不删除用户数据或主题配置。
 Unicode true
 !include "MUI2.nsh"
-!define MUI_ICON "DataOmni.ico"
-!define MUI_UNICON "DataOmni.ico"
+!define MUI_ICON "assets\DataOmni.ico"
+!define MUI_UNICON "assets\DataOmni.ico"
 Name "智数全析 DataOmni ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\DataOmni"

@@ -1,0 +1,201 @@
+"""源码和冻结 EXE 共用的离线验收入口；输出仅写到调用方指定目录。"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+import sys
+import time
+import traceback
+
+
+def run(report: Path) -> int:
+    report = report.resolve()
+    report.parent.mkdir(parents=True, exist_ok=True)
+    result = {"status": "failed", "frozen": bool(getattr(sys, "frozen", False)), "checks": []}
+    root = app = None
+    try:
+        import tkinter as tk
+        import pandas as pd
+        from src.ui.main_gui import DataOmniApp, ROOT
+        from src.core.file_converter import read_file, read_text, export_data
+        from src.core.chart_generator import generate_chart, save_chart
+        import src.core.data_cleaner as cleaner
+        from src.core.model_trainer import train_regression, train_classification, train_clustering, export_metrics, export_predictions
+        from src.core.optimization_support import export_operation_log
+        from src.ui.ui_theme import THEMES, save_theme, load_theme
+        from src.version import __version__
+
+        result["version"] = __version__
+        from src.paths import EXAMPLES_DIR
+        data = read_file(EXAMPLES_DIR / "iris.csv")
+        assert len(data) == 150 and len(data.columns) == 5
+        out = report.parent
+        export_data(data, out / "data.xlsx")
+        assert read_file(out / "data.xlsx").shape == data.shape
+        export_data(data, out / "data.csv")
+        source = out / "data.txt"
+        data.to_csv(source, sep=";", index=False, encoding="gbk")
+        assert read_text(source).shape == data.shape
+        result["checks"].append("bundled sample / CSV / Excel / GBK TXT")
+
+        root = tk.Tk()
+        app = DataOmniApp(root)
+        root.update()
+        app._loaded(data, "frozen smoke")
+        app.session.commit(cleaner.remove_duplicates(data), "smoke deduplicate", operation_type="重复值去重")
+        app.refresh()
+        assert app.quality_compare_tree.get_children()
+        export_operation_log(app.session.operation_records, out / "operations.csv")
+        app.session.undo()
+        app.refresh()
+        for key in THEMES:
+            app.set_theme(key)
+            root.update()
+        prefs = out / "theme" / "preferences.json"
+        save_theme("ibm_dark", prefs)
+        assert load_theme(prefs) == "ibm_dark"
+        app.set_theme("ibm_light")
+        result["checks"].append("Tk / four themes / preview / clean / undo / quality / log")
+
+        x, y = list(data.columns)[:2]
+        for kind in ("饼图", "柱状图", "直方图", "箱线图", "散点图"):
+            app.kind_var.set(kind)
+            app.x_var.set(x)
+            app.y_var.set(y)
+            app.draw_chart()
+            root.update()
+            assert app.figure is not None
+            save_chart(app.figure, out / f"{kind}.png")
+        result["checks"].append("five charts / TkAgg / PNG")
+
+        # P3-1 同时验证冻结包中词典真实可读，以及新图与自定义颜色可导出。
+        advanced = pd.DataFrame({"age": [20., 25., 32., 39., 45., 51.],
+                                 "income": [3., 4., 5., 6., 7., 9.],
+                                 "population": [10., 25., 50., 30., 60., 80.],
+                                 "category": ["A", "A", "A", "B", "B", "B"]})
+        from src.core.data_session import DataSession
+        local_session = DataSession()
+        local_session.load(advanced, "P3-1")
+        mapping = local_session.translate_headers()
+        assert mapping["age"] == "年龄" and mapping["income"] == "收入"
+        for kind in ("violin", "bubble"):
+            figure = generate_chart(local_session.current, kind,
+                                    mapping["category"] if kind == "violin" else mapping["age"], mapping["income"],
+                                    size=mapping["population"] if kind == "bubble" else None,
+                                    hue=mapping["category"] if kind == "bubble" else None,
+                                    colors=["#0f62fe", "#ff832b"])
+            for suffix in ("png", "jpg", "svg"):
+                save_chart(figure, out / f"p3-{kind}.{suffix}")
+        result["checks"].append("bundled dictionary / translated headers / violin / bubble / custom colors / PNG-JPG-SVG")
+
+        # 0.3.0：实际冻结环境覆盖每个新增绘图分支及复选/表头交互，不只验证导入。
+        from src.core.chart_generator import CHART_TYPES
+        from src.ui.field_selectors import CheckFieldList
+        from src.ui.chart_fields import CATEGORY_X, Y_KINDS, OPTIONAL_Y, HUE_KINDS
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        extended_data = advanced.assign(score=[1., 3., 2., 5., 4., 6.])
+        old_kinds = {"pie", "bar", "hist", "box", "scatter", "violin", "bubble"}
+        for label, kind in CHART_TYPES.items():
+            if kind in old_kinds: continue
+            figure = generate_chart(extended_data, kind, "category" if kind in CATEGORY_X else "age",
+                                    "income" if kind in Y_KINDS else None,
+                                    features=["age", "income", "score"],
+                                    colors=["#0f62fe", "#ff832b"], aggregation="sum")
+            FigureCanvasAgg(figure).draw()
+            save_chart(figure, out / f"v030-{kind}.png", dpi=80)
+            figure.clear()
+        assert isinstance(app.model_panel.features, CheckFieldList)
+        app.kind_var.set("饼图")
+        assert x in app.x_combo.reasons
+        app.model_panel.target_var.set(data.columns[-1])
+        app.model_panel._select_all()
+        assert data.columns[-1] not in app.model_panel.features.selected()
+        saved_values = local_session.current.copy()
+        local_session.rename_headers({mapping["age"]: "自定义年龄"})
+        local_session.restore_headers()
+        assert "age" in local_session.current and len(local_session.current) == len(saved_values)
+        local_session.undo()
+        assert "自定义年龄" in local_session.current
+        result["checks"].append("24 chart types / multifeature checkboxes / disabled fields / custom-restore-undo headers")
+        # 切图类型会安排防抖预览；先完成当前图，后续视图保留断言才有稳定的基线。
+        app.draw_chart()
+        root.update()
+
+        features = list(data.columns[:-1])
+        target = data.columns[-1]
+        models = [train_regression(data, y, [x], algorithm) for algorithm in ("线性回归", "随机森林回归")]
+        models.extend(train_classification(data, target, features, algorithm) for algorithm in ("逻辑回归", "随机森林分类"))
+        models.append(train_clustering(data, features, 3))
+        for i, model in enumerate(models):
+            export_metrics(model, out / f"metrics-{i}.csv")
+            export_predictions(model, out / f"predictions-{i}.xlsx")
+            assert model.figures
+        result["checks"].append("five algorithms / metrics / predictions / XLSX")
+        # 设置必须是主窗口内的视图；预览与返回不能重建工作台的会话/画布。
+        saved_frame, saved_figure, saved_canvas = app.session.current, app.figure, app.canvas
+        original_theme = app.theme_key
+        app.open_settings()
+        root.update()
+        assert app.current_view == "settings"
+        assert not any(isinstance(child, tk.Toplevel) for child in root.winfo_children())
+        assert "词典可用" in app.settings_frame.dictionary_message.get()
+        app.settings_frame.selected.set("ibm_dark")
+        app.settings_frame.preview()
+        root.update()
+        app.settings_frame.back()
+        root.update()
+        assert app.current_view == "workbench" and app.theme_key == original_theme
+        assert app.session.current is saved_frame and app.figure is saved_figure and app.canvas is saved_canvas
+        result["checks"].append("stacked settings / dictionary status / theme preview rollback / workbench state retained")
+        app.open_help()
+        root.update()
+        assert app.current_view == "help" and len(app.help_frame.cards) == 5
+        assert not any(isinstance(child, tk.Toplevel) for child in root.winfo_children())
+        app.help_frame.back_button.invoke()
+        root.update()
+        assert app.session.current is saved_frame and app.figure is saved_figure and app.canvas is saved_canvas
+        app.open_help()
+        app.help_frame.demo_button.invoke()
+        root.update()
+        assert app.help_frame.confirming and app.session.current is saved_frame
+        app.help_frame.confirm_button.invoke()
+        deadline = time.monotonic()+20
+        while app.busy and time.monotonic() < deadline:
+            root.update()
+            time.sleep(.01)
+        assert not app.busy and app.current_view == "workbench"
+        assert app.session.current.shape == (150, 5) and "生成图表" in app.guide_var.get()
+        app.draw_chart()
+        root.update()
+        assert app.figure is not None
+        assert all(tip.delay == 500 for tip in app.tooltips)
+        assert app.toolbar.dataomni_tooltips
+        result["checks"].append("stacked help / retained analysis / inline sample confirmation / asynchronous Iris guide / drawable violin / Chinese 500ms tooltips")
+        from src.core.report_exporter import ReportExporter, ReportChart
+        from docx import Document
+        exporter = ReportExporter(app.session, chart_paths=[ReportChart("基础图表", out / "散点图.png")], model_result=models[2])
+        report_word = exporter.export(out / "analysis-report.docx")
+        report_md = exporter.export(out / "analysis-report.md")
+        assert len(Document(report_word).inline_shapes) == 1
+        assert "逻辑回归" in report_md.read_text(encoding="utf-8")
+        assert list(out.glob("analysis-report_assets_*/chart_01.png"))
+        result["checks"].append("report DOCX template / embedded PNG / model metrics / Markdown relative assets")
+        app.open_txt()
+        app.txt_window.win.destroy()
+        app.txt_window = None
+        for geometry in ("1440x900", "1120x760", "1040x700"):
+            root.geometry(geometry)
+            root.update()
+        # 留出一次真实事件循环，确认窗口能够正常启动和关闭。
+        root.after(100, root.quit)
+        root.mainloop()
+        result["status"] = "ok"
+    except Exception:
+        result["error"] = traceback.format_exc()
+    finally:
+        if app is not None:
+            app.close()
+        elif root is not None:
+            root.destroy()
+        report.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    return 0 if result["status"] == "ok" else 1

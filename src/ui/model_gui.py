@@ -5,14 +5,15 @@ import tkinter as tk
 from copy import deepcopy
 from dataclasses import replace
 from tkinter import filedialog, ttk
-from ui_widgets import stack, inline
+from src.ui.ui_widgets import stack, inline, chart_toolbar
+from src.ui.field_selectors import CheckFieldList, FieldPicker
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
-import model_trainer as trainer
+import src.core.model_trainer as trainer
 
 
 class ModelPanel:
@@ -53,7 +54,8 @@ class ModelPanel:
             group = ttk.Frame(options)
             group.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 8 if i < 2 else 0))
             stack(ttk.Label(group, text=label), pady=(0, px(4)))
-            combo = ttk.Combobox(group, textvariable=var, values=values, state="readonly", width=width)
+            combo = (FieldPicker(group, self.app, var) if i == 2 else
+                     ttk.Combobox(group, textvariable=var, values=values, state="readonly", width=width))
             stack(combo)
             setattr(self, ("task_combo", "algorithm_combo", "target_combo")[i], combo)
         ratio_group = ttk.Frame(options)
@@ -84,19 +86,18 @@ class ModelPanel:
         # 小窗口优先保留特征列表与图表空间，操作说明固定高度并可滚动。
         feature_head = ttk.Frame(left)
         feature_head.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        inline(ttk.Label(feature_head, text="特征字段（多选）"))
+        feature_head.columnconfigure(0, weight=1)
+        feature_head.columnconfigure(1, weight=1)
+        ttk.Label(feature_head, text="特征字段（多选）").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
         self.select_all = ttk.Button(feature_head, text="全选", command=self._select_all, style="Model.TButton")
-        inline(self.select_all)
+        self.select_all.grid(row=1, column=0, sticky="ew", padx=(0, 3))
+        self.clear_features = ttk.Button(feature_head, text="清空", command=lambda: self.features.clear(), style="Model.TButton")
+        self.clear_features.grid(row=1, column=1, sticky="ew", padx=(3, 0))
         list_frame = ttk.Frame(left)
         list_frame.grid(row=1, column=0, sticky="nsew")
-        self.features = tk.Listbox(list_frame, selectmode="extended", exportselection=False,
-                                   width=18, height=4, bg=self.app.colors["surface"], fg=self.app.colors["ink"],
-                                   selectbackground=self.app.colors["brand"], selectforeground=self.app.colors["selection_fg"],
-                                   relief="flat", highlightthickness=1, highlightbackground=self.app.colors["border"])
-        inline(self.features, stretch=True)
-        scroll = ttk.Scrollbar(list_frame, command=self.features.yview)
-        inline(scroll)
-        self.features.configure(yscrollcommand=scroll.set)
+        self.features = CheckFieldList(list_frame, self.app, height=150)
+        list_frame.columnconfigure(0, weight=1); list_frame.rowconfigure(0, weight=1)
+        self.features.grid(row=0, column=0, sticky="nsew")
         actions = ttk.Frame(left)
         actions.grid(row=2, column=0, sticky="ew", pady=(6, 0))
         actions.columnconfigure(0, weight=1)
@@ -112,6 +113,13 @@ class ModelPanel:
         self.format_combo = ttk.Combobox(actions, textvariable=self.format_var,
                                         values=["PNG", "JPG", "SVG"], state="readonly", width=10)
         self.format_combo.grid(row=2, column=1, sticky="ew", pady=(6, 0), padx=(4, 0))
+        for widget, description in (
+            (self.start_button, "使用当前数据和所选特征训练模型，并在测试集上计算评估指标"),
+            (self.export_metric_button, "导出当前模型的评估指标为 CSV 或 Excel"),
+            (self.export_prediction_button, "导出当前模型的测试集预测或全部聚类结果"),
+            (self.save_figures_button, "按所选图片格式保存当前模型的全部配套图表"),
+        ):
+            self.app.add_tooltip(widget, description)
         self.note_var = tk.StringVar(value="尚未运行模型")
         note_frame = ttk.Frame(left)
         note_frame.grid(row=3, column=0, sticky="ew", pady=(6, 0))
@@ -150,6 +158,7 @@ class ModelPanel:
         self.chart_placeholder.configure(anchor="center")
         self.task_var.trace_add("write", lambda *_: self._task_changed())
         self.target_var.trace_add("write", lambda *_: self._exclude_target())
+        self.algorithm_var.trace_add("write", lambda *_: self._exclude_target())
         self._task_changed()
 
     def apply_theme(self):
@@ -160,19 +169,7 @@ class ModelPanel:
         需要显式更新这些控件，避免深色主题残留白色背景。
         """
         colors = self.app.colors
-        for widget in (getattr(self, "features", None),):
-            if widget is not None:
-                try:
-                    widget.configure(
-                        bg=colors["surface"], fg=colors["ink"],
-                        selectbackground=colors["brand"],
-                        selectforeground=colors["selection_fg"],
-                        highlightbackground=colors["border"],
-                        highlightcolor=colors["brand"],
-                        insertbackground=colors["ink"],
-                    )
-                except tk.TclError:
-                    pass
+        self.features.apply_theme()
         try:
             self.note_text.configure(
                 bg=colors["surface"], fg=colors["muted"],
@@ -205,35 +202,36 @@ class ModelPanel:
         self._exclude_target()
 
     def _exclude_target(self):
-        # 目标切换时自动排除新目标，防止用户无意间用答案预测自身。
-        if self.task_var.get() != "聚类":
-            for i in range(self.features.size()):
-                if self.features.get(i) == self.target_var.get():
-                    self.features.selection_clear(i)
+        frame = self.app.session.current
+        reasons = {}
+        for c in self.features.names:
+            if frame is not None and c not in frame.columns:
+                reasons[c] = "字段已变更，正在刷新"
+            elif self.task_var.get() != "聚类" and c == self.target_var.get():
+                reasons[c] = "该字段是目标 Y，不能作为特征 X，以防数据泄露"
+            elif self.task_var.get() in {"回归", "聚类"} and frame is not None and (not is_numeric_dtype(frame[c]) or is_bool_dtype(frame[c])):
+                reasons[c] = "该字段不是数值类型；请先在清洗页编码后再选择"
+        self.features.set_reasons(reasons)
 
     def _refresh_target_values(self):
         frame = self.app.session.current
         columns = list(frame.columns) if frame is not None else []
         self.target_combo.configure(values=columns)
-        if self.target_var.get() not in columns:
+        self.target_combo.set_reasons({c: "回归目标必须是数值字段" for c in columns
+                                       if self.task_var.get() == "回归" and (not is_numeric_dtype(frame[c]) or is_bool_dtype(frame[c]))}, choose=False)
+        valid = [c for c in columns if c not in self.target_combo.reasons]
+        if self.target_var.get() not in valid:
             preferred = next((c for c in reversed(columns)
                               if not is_numeric_dtype(frame[c]) or is_bool_dtype(frame[c])),
                              columns[-1] if columns else "") if frame is not None else ""
-            self.target_var.set(preferred)
+            self.target_var.set(preferred if preferred in valid else (valid[-1] if valid else ""))
 
     def refresh(self):
         frame = self.app.session.current
         self._refresh_target_values()
-        self.features.configure(state="normal")
-        self.features.delete(0, "end")
-        if frame is not None:
-            for column in frame.columns:
-                self.features.insert("end", column)
-            target = self.target_var.get()
-            selected = [i for i, c in enumerate(frame.columns)
-                        if (self.task_var.get() == "聚类" or c != target)]
-            for i in selected:
-                self.features.selection_set(i)
+        columns = list(frame.columns) if frame is not None else []
+        self.features.set_fields(columns, selected=[c for c in columns if self.task_var.get() == "聚类" or c != self.target_var.get()])
+        self._exclude_target()
         self._refresh_target_values()
         self._clear_result()
         self.sync()
@@ -243,7 +241,7 @@ class ModelPanel:
         busy = self.app.busy
         state = "normal" if has_data and not busy else "disabled"
         for widget in (self.task_combo, self.algorithm_combo, self.target_combo,
-                       self.ratio_spin, self.k_spin, self.features, self.select_all,
+                       self.ratio_spin, self.k_spin, self.features, self.select_all, self.clear_features,
                        self.start_button):
             try:
                 widget.configure(state=state)
@@ -261,11 +259,8 @@ class ModelPanel:
 
     def _select_all(self):
         # 监督学习的目标字段不能参与自身预测；全选仅覆盖有效特征。
-        self.features.selection_clear(0, "end")
-        target = self.target_var.get() if self.task_var.get() != "聚类" else None
-        for i in range(self.features.size()):
-            if self.features.get(i) != target:
-                self.features.selection_set(i)
+        self._exclude_target()
+        self.features.select_all()
 
     def _selected_features(self):
         selected = [self.features.get(i) for i in self.features.curselection()]
@@ -332,6 +327,9 @@ class ModelPanel:
         # toolbar.destroy() 会按 Matplotlib 的公开生命周期解除自身回调，
         # 不再调用 Figure.clear()，避免清空可导出的原图或触碰私有 API。
         old_figure = self.figure
+        if self.canvas is not None:
+            # 完成尚未执行的 draw_idle，再释放工具栏/控件，避免关闭后遗留 Tcl 回调。
+            self.canvas.get_tk_widget().update_idletasks()
         if self.toolbar is not None:
             self.toolbar.destroy()
         if self.canvas is not None:
@@ -361,7 +359,7 @@ class ModelPanel:
             child.destroy()
         self.figure = figure
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_frame)
-        self.toolbar = NavigationToolbar2Tk(self.canvas, self.chart_frame, pack_toolbar=False)
+        self.toolbar = chart_toolbar(self.canvas, self.chart_frame, self.app)
         self.toolbar.grid(row=1, column=0, sticky="ew")
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
         self.app._theme_figure(figure)
