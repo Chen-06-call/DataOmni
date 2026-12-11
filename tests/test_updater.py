@@ -8,6 +8,7 @@ from unittest.mock import Mock, patch
 from build import manifest
 from updater import (MAX_MANIFEST_BYTES, UPDATE_URL, UpdateInfo, UpdateMonitor,
                      check_for_update, parse_manifest, version_tuple)
+from version import __version__, RELEASE_NOTES
 
 
 class UpdaterTests(unittest.TestCase):
@@ -32,8 +33,8 @@ class UpdaterTests(unittest.TestCase):
 
     def test_current_manifest(self):
         info = parse_manifest(json.dumps(manifest(), ensure_ascii=False).encode("utf-8-sig"))
-        self.assertEqual(info.version, "0.0.0")
-        self.assertIn("首个正式版", info.release_notes)
+        self.assertEqual(info.version, __version__)
+        self.assertEqual(info.release_notes, RELEASE_NOTES)
 
     def test_invalid_manifests(self):
         for body in (b"[]", b"invalid", b"{}", b"x" * (MAX_MANIFEST_BYTES + 1),
@@ -45,7 +46,9 @@ class UpdaterTests(unittest.TestCase):
                 parse_manifest(body)
 
     def test_remote_greater_only_and_timeout(self):
-        for remote, expected in (("0.0.0", False), ("0.0.1", True)):
+        major, minor, patch_version = version_tuple(__version__)
+        newer = f"{major}.{minor}.{patch_version + 1}"
+        for remote, expected in ((__version__, False), (newer, True), ("0.0.0", False)):
             with patch("updater.urlopen", return_value=self.response(self.payload(remote))) as request:
                 self.assertEqual(check_for_update() is not None, expected)
                 self.assertEqual(request.call_args.kwargs["timeout"], 5)

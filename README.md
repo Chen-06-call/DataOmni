@@ -1,6 +1,6 @@
 # 智数全析 DataOmni
 
-正式版本 **0.0.0**：数据导入、清洗、可视化、智能建模与辅助优化的 Python / Tkinter 桌面应用。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。功能包含回归、分类、聚类、结果导出、质量对比、清洗撤销、操作日志和图表高清导出。
+正式版本 **0.1.0**：数据导入、清洗、可视化、智能建模与辅助优化的 Python / Tkinter 桌面应用，整合高 DPI、自适应 Grid、图标工具栏与现代扁平设计。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。功能包含回归、分类、聚类、结果导出、质量对比、清洗撤销、操作日志和图表高清导出。
 
 ## 启动
 
@@ -12,7 +12,11 @@ Windows 64 位用户可直接运行 `release/DataOmni.exe`，无需安装 Python
 .\.venv\Scripts\python.exe -X utf8 -B main_gui.py
 ```
 
-PyCharm 选择现有解释器 `.venv\Scripts\python.exe`，运行 `main_gui.py`。Windows 原型默认窗口 1280×840，最低 1040×700；左侧操作区可用滚轮或滚动条向下查看编码、绘图设置。
+PyCharm 选择现有解释器 `.venv\Scripts\python.exe`，运行 `main_gui.py`。默认窗口 1280×840、最低 1040×700 均为 100% 缩放时的逻辑尺寸，Windows 高 DPI 下按系统倍率放大。左侧操作区固定宽度，可用滚轮或滚动条查看；右侧表格列和图表画布随窗口伸展。
+
+本次深度现代化请从上述源码入口体验：图标工具栏、中文悬停/键盘焦点提示、扁平页签与表格、内容列宽和空状态、DPI 适配及专属软件图标均已接入。顶部图标依次是打开文件、TXT 转换、示例、设置；数据摘要右侧依次是撤销、恢复、导出。左侧主操作保留文字。
+
+0.1.0 已将深度现代化界面重新打包至 `release/`，版本、EXE/安装包图标、SHA 与更新清单同步。界面设计过程和缩放截图见 [界面现代化报告](UI_MODERNIZATION_REPORT.md)；该报告中的“未替换正式版”描述仅适用于前一轮界面开发。当前产物与验证见 [0.1.0 交付报告](RELEASE_DELIVERY_0.1.0.md)。本地发布不代表 GitHub 已上传。
 
 新机器需 Python 3.13（含 Tkinter），创建项目虚拟环境后安装依赖。`requirements-lock.txt` 包含本机验证过的 scikit-learn 及精确依赖版本；不要把另一台机器的 `.venv` 直接复制使用。
 
@@ -61,6 +65,9 @@ python -m venv .venv
 | `updater.py` | 标准库后台更新检查、清单校验、主线程结果通知 |
 | `build.py` / `installer.nsi` | PyInstaller 单文件构建、NSIS 当前用户安装包及四件套校验 |
 | `frozen_smoke.py` | 隔离环境下源码与 EXE 共用的离线功能验收 |
+| `ui_widgets.py` | DPI 感知、图标、Tooltip 及 Grid 行列辅助，仅作用于界面 |
+| `DataOmni.ico` / `assets/DataOmni.png` | 软件专属多尺寸图标及品牌源图 |
+| `tools/generate_icon.py` / `tools/inspect_modern_ui.py` | 图标生成、真实 Tk 截图与缩放布局记录 |
 
 清洗函数成功返回新 DataFrame，不修改输入；`label_encode` 返回 `(DataFrame, mapping)`；异常识别返回逐单元格布尔 DataFrame。业务函数不读取 GUI 状态、没有固定数据集字段，可由第二阶段建模模块直接复用。
 
@@ -112,11 +119,13 @@ export_data(df, "cleaned.xlsx")
 
 ## 打包与更新
 
-本次实际产物、哈希、安装/卸载验证及远端限制见 [0.0.0 交付报告](RELEASE_DELIVERY_0.0.0.md)。
+当前产物、哈希与启动验证见 [0.1.0 交付报告](RELEASE_DELIVERY_0.1.0.md)。历史安装/卸载验证保留在 [0.0.0 交付报告](RELEASE_DELIVERY_0.0.0.md)。
 
 `version.py` 是唯一运行版本来源。下次发版时更新其中的版本、日期与说明，并同步 `CHANGELOG.md`；构建脚本会自动写入 EXE/安装包 Windows 文件属性、SHA-256 和更新清单。
 
 构建环境为 Python 3.13、项目 `.venv`、`requirements-lock.txt` 运行依赖、`requirements-build.txt` 构建依赖及已安装的 NSIS。PyInstaller 仅用于构建，程序运行不需要它。脚本不自动联网安装工具；首次安装构建依赖需经授权。
+
+PyInstaller 使用 `--icon DataOmni.ico`，并将 ICO 与 assets 目录放入单文件资源；安装包同步使用该图标。修改图标后可用 `tools/generate_icon.py` 重生成，无需新增图形依赖（Pillow 已由现有绘图依赖提供）。
 
 ```powershell
 # 先运行 tests 中的全部回归，再构建。编译器不在 PATH 时显式指定路径。
@@ -129,7 +138,7 @@ export_data(df, "cleaned.xlsx")
 
 更新地址：`https://raw.githubusercontent.com/Chen-06-call/DataOmni/main/release/update.json`。启动 1.5 秒后在后台检查一次，单次网络操作超时 5 秒；同版、旧版、网络和格式错误均静默。仅接受三段数字正式版本及本项目 HTTPS GitHub Release 地址。发现新版本时显示说明，点击「前往下载新版本」才打开系统浏览器，不下载或运行安装包。
 
-本地构建不代表远端已发布。请手动将 `release/update.json` 提交至 GitHub `main` 分支，创建 `v0.0.0` Release 并上传 `DataOmni.exe`、`DataOmni.exe.sha256` 和 `DataOmni-Setup.exe`，使清单中的下载地址真实可用。后续版本需使用对应标签和下载链接。
+本地构建不代表远端已发布。请手动将 `release/update.json` 提交至 GitHub `main` 分支，创建 `v0.1.0` Release 并上传 `DataOmni.exe`、`DataOmni.exe.sha256` 和 `DataOmni-Setup.exe`，使清单中的下载地址真实可用。后续版本需使用对应标签和下载链接。
 
 `.gitignore` 按目录忽略虚拟环境、缓存、草稿、构建和验证输出，保留 `examples/iris.csv`、文档图片与四个发布文件。已经跟踪的生成文件需要一次性取消跟踪；本轮这些索引变更保留待用户审阅、提交，不自动提交或推送，也不会抹去原有源码改动。
 

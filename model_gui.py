@@ -5,6 +5,7 @@ import tkinter as tk
 from copy import deepcopy
 from dataclasses import replace
 from tkinter import filedialog, ttk
+from ui_widgets import stack, inline
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
@@ -25,18 +26,19 @@ class ModelPanel:
         self._build()
 
     def _build(self):
+        px = self.app.px
         panel = ttk.Frame(self.parent, padding=(12, 8))
-        panel.pack(fill="both", expand=True)
+        stack(panel, stretch=True)
         heading = ttk.Frame(panel)
-        heading.pack(fill="x", pady=(0, 6))
-        ttk.Label(heading, text="智能建模", style="Section.TLabel").pack(side="left")
-        ttk.Label(heading, text="使用当前数据 · 监督模型按测试集评估",
-                  style="Muted.TLabel").pack(side="left", padx=(12, 0))
+        stack(heading, pady=(0, 6))
+        inline(ttk.Label(heading, text="智能建模", style="Section.TLabel"))
+        inline(ttk.Label(heading, text="使用当前数据 · 监督模型按测试集评估",
+                  style="Muted.TLabel"), padx=(12, 0))
 
         options = ttk.Frame(panel)
-        options.pack(fill="x")
+        stack(options)
         for column in range(3):
-            options.columnconfigure(column, weight=1)
+            options.columnconfigure(column, weight=1, uniform="model-options")
         self.task_var = tk.StringVar(value="分类")
         self.algorithm_var = tk.StringVar(value="逻辑回归")
         self.target_var = tk.StringVar()
@@ -45,54 +47,55 @@ class ModelPanel:
         self.figure_var = tk.StringVar()
         self.format_var = tk.StringVar(value="PNG")
         for i, (label, var, values, width) in enumerate((
-                ("任务", self.task_var, ["回归", "分类", "聚类"], 10),
-                ("算法", self.algorithm_var, ["逻辑回归", "随机森林分类"], 18),
-                ("目标字段", self.target_var, [], 18))):
+                ("任务", self.task_var, ["回归", "分类", "聚类"], 6),
+                ("算法", self.algorithm_var, ["逻辑回归", "随机森林分类"], 12),
+                ("目标字段", self.target_var, [], 10))):
             group = ttk.Frame(options)
             group.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 8 if i < 2 else 0))
-            ttk.Label(group, text=label).pack(side="left", padx=(0, 4))
+            stack(ttk.Label(group, text=label), pady=(0, px(4)))
             combo = ttk.Combobox(group, textvariable=var, values=values, state="readonly", width=width)
-            combo.pack(side="left", fill="x", expand=True)
+            stack(combo)
             setattr(self, ("task_combo", "algorithm_combo", "target_combo")[i], combo)
         ratio_group = ttk.Frame(options)
         ratio_group.grid(row=1, column=0, sticky="w", pady=(8, 0))
         self.ratio_label = ttk.Label(ratio_group, text="测试集比例 (%)")
-        self.ratio_label.pack(side="left")
+        inline(self.ratio_label)
         self.ratio_spin = ttk.Spinbox(ratio_group, from_=5, to=50, increment=5, textvariable=self.ratio_var, width=7)
-        self.ratio_spin.pack(side="left", padx=(8, 0))
+        inline(self.ratio_spin, padx=(8, 0))
         k_group = ttk.Frame(options)
         k_group.grid(row=1, column=1, sticky="w", pady=(8, 0))
         self.k_label = ttk.Label(k_group, text="聚类数 K")
-        self.k_label.pack(side="left")
+        inline(self.k_label)
         self.k_spin = ttk.Spinbox(k_group, from_=2, to=20, textvariable=self.k_var, width=7)
-        self.k_spin.pack(side="left", padx=(8, 0))
+        inline(self.k_spin, padx=(8, 0))
 
-        body = ttk.Panedwindow(panel, orient="horizontal")
-        body.pack(fill="both", expand=True, pady=(8, 0))
-        left = ttk.Frame(body, padding=(0, 0, 12, 0))
+        body = ttk.Frame(panel)
+        stack(body, pady=(8, 0), stretch=True)
+        body.columnconfigure(0, weight=0, minsize=px(222))
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
+        left = ttk.Frame(body, width=px(222), padding=(0, 0, px(12), 0))
         right = ttk.Frame(body)
-        body.add(left, weight=0)
-        body.add(right, weight=1)
+        left.grid(row=0, column=0, sticky="nsew")
+        left.grid_propagate(False)
+        right.grid(row=0, column=1, sticky="nsew")
         left.columnconfigure(0, weight=1)
         left.rowconfigure(1, weight=1)
         # 小窗口优先保留特征列表与图表空间，操作说明固定高度并可滚动。
-        style = ttk.Style(self.parent)
-        style.configure("Model.TButton", padding=(6, 3))
-        style.configure("Model.Primary.TButton", padding=(6, 3))
         feature_head = ttk.Frame(left)
         feature_head.grid(row=0, column=0, sticky="ew", pady=(0, 4))
-        ttk.Label(feature_head, text="特征字段（多选）").pack(side="left")
+        inline(ttk.Label(feature_head, text="特征字段（多选）"))
         self.select_all = ttk.Button(feature_head, text="全选", command=self._select_all, style="Model.TButton")
-        self.select_all.pack(side="right")
+        inline(self.select_all)
         list_frame = ttk.Frame(left)
         list_frame.grid(row=1, column=0, sticky="nsew")
         self.features = tk.Listbox(list_frame, selectmode="extended", exportselection=False,
-                                   width=24, height=4, bg=self.app.colors["surface"], fg=self.app.colors["ink"],
+                                   width=18, height=4, bg=self.app.colors["surface"], fg=self.app.colors["ink"],
                                    selectbackground=self.app.colors["brand"], selectforeground=self.app.colors["selection_fg"],
                                    relief="flat", highlightthickness=1, highlightbackground=self.app.colors["border"])
-        self.features.pack(side="left", fill="both", expand=True)
+        inline(self.features, stretch=True)
         scroll = ttk.Scrollbar(list_frame, command=self.features.yview)
-        scroll.pack(side="right", fill="y")
+        inline(scroll)
         self.features.configure(yscrollcommand=scroll.set)
         actions = ttk.Frame(left)
         actions.grid(row=2, column=0, sticky="ew", pady=(6, 0))
@@ -112,12 +115,12 @@ class ModelPanel:
         self.note_var = tk.StringVar(value="尚未运行模型")
         note_frame = ttk.Frame(left)
         note_frame.grid(row=3, column=0, sticky="ew", pady=(6, 0))
-        self.note_text = tk.Text(note_frame, height=2, width=24, wrap="word", relief="flat",
+        self.note_text = tk.Text(note_frame, height=3, width=18, wrap="word", relief="flat",
                                  bg=self.app.colors["surface"], fg=self.app.colors["muted"],
-                                 font=(self.app.font, -12), insertbackground=self.app.colors["ink"])
-        self.note_text.pack(side="left", fill="x", expand=True)
+                                 font=(self.app.font, -px(12)), insertbackground=self.app.colors["ink"])
+        inline(self.note_text, stretch=True)
         note_scroll = ttk.Scrollbar(note_frame, command=self.note_text.yview)
-        note_scroll.pack(side="right", fill="y")
+        inline(note_scroll)
         self.note_text.configure(yscrollcommand=note_scroll.set)
         def update_note(*_):
             self.note_text.configure(state="normal")
@@ -128,20 +131,23 @@ class ModelPanel:
         update_note()
 
         result_head = ttk.Frame(right)
-        result_head.pack(fill="x", pady=(0, 4))
-        ttk.Label(result_head, text="评估结果").pack(side="left")
+        stack(result_head, pady=(0, 4))
+        inline(ttk.Label(result_head, text="评估结果"))
         self.figure_combo = ttk.Combobox(result_head, textvariable=self.figure_var, values=[], state="readonly", width=16)
-        self.figure_combo.pack(side="right")
+        inline(self.figure_combo)
         self.figure_combo.bind("<<ComboboxSelected>>", lambda _event: self._show_figure())
-        metric_holder = ttk.Frame(right, height=100)
-        metric_holder.pack(fill="x", expand=False)
-        metric_holder.pack_propagate(False)
+        metric_holder = ttk.Frame(right, height=px(150))
+        stack(metric_holder)
+        metric_holder.grid_propagate(False)
         self.metric_tree = self.app._tree(metric_holder)
-        self.chart_frame = ttk.Frame(right, height=300)
-        self.chart_frame.pack(fill="both", expand=True, pady=(8, 0))
-        self.chart_frame.pack_propagate(False)
+        self.chart_frame = ttk.Frame(right, height=px(300))
+        stack(self.chart_frame, pady=(8, 0), stretch=True)
+        self.chart_frame.grid_propagate(False)
+        self.chart_frame.columnconfigure(0, weight=1)
+        self.chart_frame.rowconfigure(0, weight=1)
         self.chart_placeholder = ttk.Label(self.chart_frame, text="模型运行后显示配套图表。", style="Muted.TLabel")
-        self.chart_placeholder.pack(expand=True)
+        self.chart_placeholder.grid(row=0, column=0, sticky="nsew")
+        self.chart_placeholder.configure(anchor="center")
         self.task_var.trace_add("write", lambda *_: self._task_changed())
         self.target_var.trace_add("write", lambda *_: self._exclude_target())
         self._task_changed()
@@ -340,7 +346,8 @@ class ModelPanel:
         self.canvas = self.toolbar = self.figure = None
         if hasattr(self, "chart_placeholder"):
             self.chart_placeholder = ttk.Label(self.chart_frame, text="模型运行后显示配套图表。", style="Muted.TLabel")
-            self.chart_placeholder.pack(expand=True)
+            self.chart_placeholder.grid(row=0, column=0, sticky="nsew")
+            self.chart_placeholder.configure(anchor="center")
 
     def _show_figure(self):
         if self.result is None:
@@ -355,8 +362,10 @@ class ModelPanel:
         self.figure = figure
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_frame)
         self.toolbar = NavigationToolbar2Tk(self.canvas, self.chart_frame, pack_toolbar=False)
-        self.toolbar.pack(side="bottom", fill="x")
-        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.toolbar.grid(row=1, column=0, sticky="ew")
+        self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+        self.app._theme_figure(figure)
+        self.app._apply_native_theme(self.chart_frame)
         self.canvas.draw_idle()
 
     def _save_dialog(self, title, filetypes, default):

@@ -129,6 +129,9 @@ def main():
     run([sys.executable, "-m", "PyInstaller", "--noconfirm", "--onefile", "--noconsole",
          "--name", "DataOmni", "--distpath", candidate, "--workpath", work / "work",
          "--specpath", work, "--version-file", version_file,
+         "--icon", ROOT / "DataOmni.ico",
+         "--add-data", f"{ROOT / 'DataOmni.ico'};.",
+         "--add-data", f"{ROOT / 'assets'};assets",
          "--add-data", f"{ROOT / 'examples'};examples", "--hidden-import", "openpyxl",
          "--hidden-import", "xlrd", "--hidden-import", "sklearn.utils._cython_blas",
          ROOT / "main_gui.py"], env=env)

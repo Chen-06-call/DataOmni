@@ -1,6 +1,6 @@
 {
-  "version": "0.0.0",
-  "release_notes": "v0.0.0 首个正式版：包含数据导入、清洗、可视化、智能建模、辅助优化与界面美化。",
-  "download_url": "https://github.com/Chen-06-call/DataOmni/releases/download/v0.0.0/DataOmni-Setup.exe",
+  "version": "0.1.0",
+  "release_notes": "v0.1.0 UI大升级：支持高DPI缩放、现代化栅格布局自适应窗口大小、图标化工具栏与扁平化设计，软件专属图标及安装包已更新。",
+  "download_url": "https://github.com/Chen-06-call/DataOmni/releases/download/v0.1.0/DataOmni-Setup.exe",
   "update_time": "2026-12-11"
 }

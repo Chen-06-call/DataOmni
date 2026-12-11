@@ -71,7 +71,7 @@ def own_windows(parent_pid):
     return result
 
 
-def normal_startup(exe, output):
+def normal_startup(exe, output, *, capture=False):
     output.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
@@ -97,12 +97,36 @@ def normal_startup(exe, output):
         time.sleep(3)
         if process.poll() is not None:
             raise RuntimeError("主窗口提前退出。")
+        visual = {}
+        if capture:
+            from PIL import ImageGrab
+            user = ctypes.windll.user32
+            user.SendMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+            user.SendMessageW.restype = wintypes.LPARAM
+            # WM_GETICON 只读取本次 EXE 窗口的图标；截图也限于该窗口句柄。
+            icon = user.SendMessageW(found[0], 0x7F, 1, 0) or user.SendMessageW(found[0], 0x7F, 0, 0)
+            icon_source = "window"
+            if not icon:
+                # Tk 的 iconbitmap(default=...) 可把图标放在窗口类上，WM_GETICON 会返回 0。
+                # 按 Windows 标准回退顺序读取类图标，避免把继承图标误判为缺失。
+                get_class_icon = getattr(user, "GetClassLongPtrW", user.GetClassLongW)
+                get_class_icon.argtypes = [wintypes.HWND, ctypes.c_int]
+                get_class_icon.restype = ctypes.c_size_t
+                icon = get_class_icon(found[0], -14) or get_class_icon(found[0], -34)
+                icon_source = "window_class"
+            if not icon:
+                raise RuntimeError("主窗口未返回图标句柄。")
+            screenshot = output / "startup.png"
+            image = ImageGrab.grab(window=found[0])
+            image.save(screenshot)
+            visual = {"window_icon_present": True, "icon_source": icon_source,
+                      "screenshot": str(screenshot), "image_size": list(image.size)}
         ctypes.windll.user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
         ctypes.windll.user32.PostMessageW(found[0], 0x10, 0, 0)
         exit_code = process.wait(timeout=30)
         if exit_code:
             raise RuntimeError(f"关闭退出码 {exit_code}")
-        return {"title": found[2], "exit_code": exit_code, "isolated_python_path": True}
+        return {"title": found[2], "exit_code": exit_code, "isolated_python_path": True, **visual}
     finally:
         if process.poll() is None:
             for hwnd, _, _ in own_windows(process.pid):
@@ -153,6 +177,7 @@ def install_smoke(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--install-smoke", action="store_true")
+    parser.add_argument("--capture", action="store_true", help="读取主窗口图标并保存该 EXE 的窗口截图")
     parser.add_argument("--output", type=Path, default=ROOT / "草稿" / "release-validation" / "windows")
     args = parser.parse_args()
     output = args.output.resolve()
@@ -161,7 +186,7 @@ def main():
     try:
         build.validate_release(ROOT / "release")
         evidence["frozen"] = build.smoke_exe(ROOT / "release" / "DataOmni.exe", output / "exe-self-test")
-        evidence["startup"] = normal_startup(ROOT / "release" / "DataOmni.exe", output / "exe-startup")
+        evidence["startup"] = normal_startup(ROOT / "release" / "DataOmni.exe", output / "exe-startup", capture=args.capture)
         if args.install_smoke:
             evidence["installer"] = install_smoke(output)
         evidence["status"] = "ok"
