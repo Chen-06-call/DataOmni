@@ -87,9 +87,9 @@ class ModelPanel:
         list_frame = ttk.Frame(left)
         list_frame.grid(row=1, column=0, sticky="nsew")
         self.features = tk.Listbox(list_frame, selectmode="extended", exportselection=False,
-                                   width=24, height=4, bg="#f4f4f4", fg="#161616",
-                                   selectbackground="#0f62fe", selectforeground="#ffffff",
-                                   relief="flat", highlightthickness=1, highlightbackground="#e0e0e0")
+                                   width=24, height=4, bg=self.app.colors["surface"], fg=self.app.colors["ink"],
+                                   selectbackground=self.app.colors["brand"], selectforeground=self.app.colors["selection_fg"],
+                                   relief="flat", highlightthickness=1, highlightbackground=self.app.colors["border"])
         self.features.pack(side="left", fill="both", expand=True)
         scroll = ttk.Scrollbar(list_frame, command=self.features.yview)
         scroll.pack(side="right", fill="y")
@@ -113,7 +113,8 @@ class ModelPanel:
         note_frame = ttk.Frame(left)
         note_frame.grid(row=3, column=0, sticky="ew", pady=(6, 0))
         self.note_text = tk.Text(note_frame, height=2, width=24, wrap="word", relief="flat",
-                                 bg="#f4f4f4", fg="#525252", font=("Microsoft YaHei UI", -12))
+                                 bg=self.app.colors["surface"], fg=self.app.colors["muted"],
+                                 font=(self.app.font, -12), insertbackground=self.app.colors["ink"])
         self.note_text.pack(side="left", fill="x", expand=True)
         note_scroll = ttk.Scrollbar(note_frame, command=self.note_text.yview)
         note_scroll.pack(side="right", fill="y")
@@ -144,6 +145,41 @@ class ModelPanel:
         self.task_var.trace_add("write", lambda *_: self._task_changed())
         self.target_var.trace_add("write", lambda *_: self._exclude_target())
         self._task_changed()
+
+    def apply_theme(self):
+        """把主题 token 同步到建模页的 Tk 原生控件和 Matplotlib 画布。
+
+        主窗口的 ttk 样式由 DataOmniApp 统一刷新；建模页额外持有
+        Listbox、Text、FigureCanvas 和导航工具栏，因此在主题即时预览时
+        需要显式更新这些控件，避免深色主题残留白色背景。
+        """
+        colors = self.app.colors
+        for widget in (getattr(self, "features", None),):
+            if widget is not None:
+                try:
+                    widget.configure(
+                        bg=colors["surface"], fg=colors["ink"],
+                        selectbackground=colors["brand"],
+                        selectforeground=colors["selection_fg"],
+                        highlightbackground=colors["border"],
+                        highlightcolor=colors["brand"],
+                        insertbackground=colors["ink"],
+                    )
+                except tk.TclError:
+                    pass
+        try:
+            self.note_text.configure(
+                bg=colors["surface"], fg=colors["muted"],
+                insertbackground=colors["ink"],
+                selectbackground=colors["brand"],
+                selectforeground=colors["selection_fg"],
+            )
+        except tk.TclError:
+            pass
+        if self.figure is not None:
+            self.app._theme_figure(self.figure)
+            if self.canvas is not None:
+                self.canvas.draw_idle()
 
     def _task_changed(self):
         task = self.task_var.get()

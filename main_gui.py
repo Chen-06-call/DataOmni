@@ -6,11 +6,13 @@ import queue
 import threading
 import tkinter as tk
 import tkinter.font as tkfont
+from copy import deepcopy
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 import data_cleaner as cleaner
@@ -19,6 +21,9 @@ from data_session import DataSession
 from file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
 from model_gui import ModelPanel
+from optimization_support import copy_figure_to_clipboard, compare_quality, export_operation_log, records_frame
+from ui_theme import DEFAULT_THEME, THEMES, load_theme, save_theme
+from version import __version__
 
 ROOT = Path(__file__).resolve().parent
 BLUE, WHITE, SURFACE, BORDER, INK, MUTED = "#0f62fe", "#ffffff", "#f4f4f4", "#e0e0e0", "#161616", "#525252"
@@ -42,17 +47,24 @@ class DataOmniApp:
         self.controls = []
         self.canvas = self.figure = self.toolbar = None
         self.txt_window = None
-        self.root.title("智数全析 DataOmni | 数据分析工作台")
+        self._chart_preview_after = None
+        self.update_monitor = None
+        self.theme_key = load_theme()
+        self.colors = THEMES.get(self.theme_key, THEMES[DEFAULT_THEME])
+        self.root.title(f"智数全析 DataOmni {__version__} | 数据分析工作台")
         self.root.geometry("1280x840")
         self.root.minsize(1040, 700)
-        self.root.configure(bg=WHITE)
+        self.root.configure(bg=self.colors["canvas"])
         self._style()
         self._build()
+        self._apply_native_theme(self.root)
         self._sync_controls()
         self.poll_id = self.root.after(80, self._poll)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def _style(self):
+        self.colors = THEMES.get(self.theme_key, THEMES[DEFAULT_THEME])
+        c = self.colors
         families = set(tkfont.families(self.root))
         self.font = next((f for f in ("IBM Plex Sans", "Microsoft YaHei UI", "Microsoft YaHei") if f in families), "TkDefaultFont")
         # 全局 *Font 选项会覆盖 ttk 的标题字号；只配置命名字体。
@@ -60,34 +72,161 @@ class DataOmniApp:
             tkfont.nametofont(name).configure(family=self.font, size=-14)
         s = ttk.Style(self.root)
         s.theme_use("clam")
-        s.configure(".", font=(self.font, -14), background=WHITE, foreground=INK)
-        s.configure("TFrame", background=WHITE)
-        s.configure("Surface.TFrame", background=SURFACE)
-        s.configure("TLabel", background=WHITE, foreground=INK)
-        s.configure("Muted.TLabel", foreground=MUTED, font=(self.font, -12))
+        s.configure(".", font=(self.font, -14), background=c["canvas"], foreground=c["ink"])
+        s.configure("TFrame", background=c["canvas"])
+        s.configure("Surface.TFrame", background=c["surface"])
+        s.configure("Status.TFrame", background=c["surface"], relief="solid", borderwidth=1)
+        s.configure("TLabel", background=c["canvas"], foreground=c["ink"])
+        s.configure("Muted.TLabel", background=c["canvas"], foreground=c["muted"], font=(self.font, -12))
+        s.configure("Status.TLabel", background=c["surface"], foreground=c["muted"], padding=(12, 7), font=(self.font, -12))
         s.configure("Title.TLabel", font=(self.font, -24))
         s.configure("Section.TLabel", font=(self.font, -16))
-        s.configure("TButton", padding=(12, 8), borderwidth=1, relief="flat", background=SURFACE)
-        s.map("TButton", background=[("disabled", BORDER), ("pressed", BORDER), ("active", BORDER)],
-              foreground=[("disabled", MUTED)], bordercolor=[("focus", BLUE)])
-        s.configure("Primary.TButton", background=BLUE, foreground=WHITE, bordercolor=BLUE)
-        s.map("Primary.TButton", background=[("disabled", BORDER), ("pressed", "#002d9c"), ("active", "#0050e6")],
-              foreground=[("disabled", MUTED), ("!disabled", WHITE)], bordercolor=[("focus", INK)])
-        s.configure("TEntry", padding=8, fieldbackground=SURFACE, bordercolor=BORDER)
-        s.configure("TCombobox", padding=4, fieldbackground=SURFACE, bordercolor=BORDER, arrowsize=16)
+        s.configure("TButton", padding=(12, 8), borderwidth=1, relief="solid", background=c["canvas"], foreground=c["ink"])
+        s.map("TButton", background=[("disabled", c["disabled"]), ("pressed", c["surface_alt"]), ("active", c["surface_alt"])],
+              foreground=[("disabled", c["subtle"])], bordercolor=[("focus", c["brand"])])
+        s.configure("Secondary.TButton", padding=(12, 8), borderwidth=1, relief="solid",
+                    background=c["canvas"], foreground=c["ink"], bordercolor=c["border"])
+        s.map("Secondary.TButton", background=[("disabled", c["disabled"]), ("pressed", c["surface_alt"]), ("active", c["surface"])],
+              foreground=[("disabled", c["subtle"])], bordercolor=[("focus", c["brand"])])
+        s.configure("Primary.TButton", background=c["brand"], foreground=c["selection_fg"], bordercolor=c["brand"])
+        s.map("Primary.TButton", background=[("disabled", c["disabled"]), ("pressed", c["pressed"]), ("active", c["hover"])],
+              foreground=[("disabled", c["subtle"]), ("!disabled", c["selection_fg"])], bordercolor=[("focus", c["ink"])])
+        s.configure("Danger.TButton", padding=(12, 8), borderwidth=1, relief="solid",
+                    background=c["canvas"], foreground=c["error"], bordercolor=c["error"])
+        s.map("Danger.TButton", background=[("disabled", c["disabled"]), ("pressed", c["surface_alt"]), ("active", c["surface"])],
+              foreground=[("disabled", c["subtle"]), ("!disabled", c["error"])], bordercolor=[("focus", c["error"])])
+        s.configure("TEntry", padding=8, fieldbackground=c["surface"], foreground=c["ink"], bordercolor=c["border"])
+        s.configure("TCombobox", padding=4, fieldbackground=c["surface"], foreground=c["ink"], bordercolor=c["border"], arrowsize=16)
+        s.configure("TSpinbox", padding=4, fieldbackground=c["surface"], foreground=c["ink"], bordercolor=c["border"])
         for name in ("TEntry", "TCombobox"):
-            s.map(name, bordercolor=[("invalid", "#da1e28"), ("focus", BLUE)])
-        s.configure("Treeview", background=WHITE, fieldbackground=WHITE, rowheight=32, borderwidth=0)
-        s.configure("Treeview.Heading", font=(self.font, -14), background=SURFACE, padding=(8, 8))
-        s.map("Treeview", background=[("selected", BLUE)], foreground=[("selected", WHITE)])
-        s.configure("TNotebook", background=WHITE, borderwidth=0)
-        s.configure("TNotebook.Tab", padding=(16, 8), background=SURFACE)
-        s.map("TNotebook.Tab", background=[("selected", WHITE)], foreground=[("selected", BLUE)])
-        s.configure("Quality.Horizontal.TProgressbar", background=BLUE, troughcolor=BORDER, borderwidth=0)
+            s.map(name, bordercolor=[("invalid", c["error"]), ("focus", c["brand"])])
+        s.configure("Treeview", background=c["canvas"], fieldbackground=c["canvas"], foreground=c["ink"], rowheight=32, borderwidth=0)
+        s.configure("Treeview.Heading", font=(self.font, -14), background=c["surface"], foreground=c["ink"], padding=(8, 8))
+        s.map("Treeview", background=[("selected", c["brand"])], foreground=[("selected", c["selection_fg"])])
+        s.configure("TNotebook", background=c["canvas"], borderwidth=0)
+        s.configure("TNotebook.Tab", padding=(16, 8), background=c["surface"], foreground=c["muted"])
+        s.map("TNotebook.Tab", background=[("selected", c["canvas"])], foreground=[("selected", c["brand"])])
+        s.configure("TLabelframe", background=c["canvas"], bordercolor=c["border"], relief="solid")
+        s.configure("TLabelframe.Label", background=c["canvas"], foreground=c["ink"], font=(self.font, -13))
+        s.configure("TSeparator", background=c["border"])
+        s.configure("TScrollbar", background=c["surface"], troughcolor=c["canvas"], bordercolor=c["border"], arrowcolor=c["muted"])
+        s.configure("TCheckbutton", background=c["canvas"], foreground=c["ink"])
+        s.map("TCheckbutton", background=[("active", c["canvas"])], foreground=[("disabled", c["subtle"])])
+        s.configure("Quality.Horizontal.TProgressbar", background=c["brand"], troughcolor=c["border"], borderwidth=0)
 
-    def _button(self, parent, text, command, *, rule="always", primary=False):
+    def _apply_native_theme(self, parent, _seen=None):
+        """同步 ttk 之外的 Tk 原生控件和嵌入的 Toplevel 表面。"""
+        c = self.colors
+        seen = set() if _seen is None else _seen
+        candidates = (parent, *parent.winfo_children())
+        for widget in candidates:
+            ident = str(widget)
+            if ident in seen:
+                continue
+            seen.add(ident)
+            try:
+                if isinstance(widget, (tk.Tk, tk.Toplevel, tk.Frame, tk.Label, tk.LabelFrame)):
+                    widget.configure(bg=c["canvas"])
+                if isinstance(widget, (tk.Label, tk.LabelFrame)):
+                    widget.configure(fg=c["ink"])
+                if isinstance(widget, tk.Canvas):
+                    widget.configure(bg=c["canvas"], highlightbackground=c["border"])
+                elif isinstance(widget, tk.Listbox):
+                    widget.configure(bg=c["surface"], fg=c["ink"], selectbackground=c["brand"],
+                                     selectforeground=c["selection_fg"], highlightbackground=c["border"],
+                                     highlightcolor=c["brand"])
+                elif isinstance(widget, tk.Text):
+                    widget.configure(bg=c["canvas"], fg=c["ink"], insertbackground=c["ink"],
+                                     selectbackground=c["brand"], selectforeground=c["selection_fg"])
+                elif isinstance(widget, (tk.Entry, tk.Spinbox)):
+                    widget.configure(bg=c["surface"], fg=c["ink"], insertbackground=c["ink"],
+                                     selectbackground=c["brand"], selectforeground=c["selection_fg"])
+                if isinstance(widget, ttk.Treeview):
+                    widget.tag_configure("odd", background=c["surface"])
+            except tk.TclError:
+                pass
+            if widget.winfo_children():
+                self._apply_native_theme(widget, seen)
+
+    def set_theme(self, theme_key):
+        if theme_key not in THEMES:
+            raise ValueError("请选择有效的界面主题。")
+        self.theme_key = theme_key
+        self.root.configure(bg=THEMES[theme_key]["canvas"])
+        self._style()
+        self._apply_native_theme(self.root)
+        if getattr(self, "settings_window", None) is not None and self.settings_window.win.winfo_exists():
+            self._apply_native_theme(self.settings_window.win)
+        if getattr(self, "txt_window", None) is not None and self.txt_window.win.winfo_exists():
+            self._apply_native_theme(self.txt_window.win)
+        if self.figure is not None:
+            self._theme_figure(self.figure)
+            if self.canvas is not None:
+                self.canvas.draw_idle()
+        if hasattr(self, "model_panel"):
+            self.model_panel.apply_theme()
+
+    def _theme_figure(self, figure):
+        """将 Matplotlib 画布映射到当前 Tk 主题，避免深色主题退回白色图面。"""
+        c = self.colors
+        figure.patch.set_facecolor(c["canvas"])
+        for axis in figure.axes:
+            axis.set_facecolor(c["surface"])
+            axis.tick_params(colors=c["ink"])
+            axis.xaxis.label.set_color(c["ink"])
+            axis.yaxis.label.set_color(c["ink"])
+            axis.title.set_color(c["ink"])
+            for spine in axis.spines.values():
+                spine.set_color(c["border"])
+            legend = axis.get_legend()
+            if legend is not None:
+                legend.get_frame().set_facecolor(c["surface"])
+                legend.get_frame().set_edgecolor(c["border"])
+                for text in legend.get_texts():
+                    text.set_color(c["ink"])
+
+    def open_settings(self):
+        if getattr(self, "settings_window", None) is not None:
+            if self.settings_window.win.winfo_exists():
+                self.settings_window.win.lift()
+                return
+        self.settings_window = ThemeSettingsDialog(self)
+
+    def start_update_check(self):
+        from updater import UpdateMonitor
+        if self.update_monitor is None:
+            self.update_monitor = UpdateMonitor(self.root, self._offer_update)
+            self.update_monitor.start()
+
+    def _offer_update(self, info):
+        """在 Tk 主线程显示非模态提示，只有点击下载才打开浏览器。"""
+        if self.closed:
+            return
+        win = tk.Toplevel(self.root)
+        win.title("发现新版本")
+        win.transient(self.root)
+        panel = ttk.Frame(win, padding=24)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text=f"DataOmni {info.version} 已可用", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(panel, text=f"当前版本 {__version__}  ·  {info.update_time}", style="Muted.TLabel").pack(anchor="w", pady=8)
+        ttk.Label(panel, text=info.release_notes[:4000], wraplength=460, justify="left").pack(anchor="w", pady=8)
+        def download():
+            import webbrowser
+            try:
+                if not webbrowser.open(info.download_url):
+                    raise RuntimeError("无法打开默认浏览器，请稍后重试。")
+            except Exception as exc:
+                self.error(exc)
+        buttons = ttk.Frame(panel)
+        buttons.pack(fill="x", pady=(16, 0))
+        ttk.Button(buttons, text="稍后再说", command=win.destroy).pack(side="right")
+        ttk.Button(buttons, text="前往下载新版本", command=download, style="Primary.TButton").pack(side="right", padx=8)
+        self._apply_native_theme(win)
+
+    def _button(self, parent, text, command, *, rule="always", primary=False, kind="secondary"):
+        style = "Primary.TButton" if primary else {"danger": "Danger.TButton", "secondary": "Secondary.TButton"}.get(kind, "TButton")
         b = ttk.Button(parent, text=text, command=command,
-                       style="Primary.TButton" if primary else "TButton")
+                       style=style)
         self.controls.append((b, rule, "normal"))
         return b
 
@@ -95,6 +234,26 @@ class DataOmniApp:
         b = ttk.Combobox(parent, textvariable=variable, values=values, state="readonly", width=width)
         self.controls.append((b, rule, "readonly"))
         return b
+
+    def _scroll_page(self, parent):
+        """为操作页提供局部滚动，保持 Notebook 页签本身稳定。"""
+        viewport = ttk.Frame(parent)
+        viewport.pack(fill="both", expand=True)
+        canvas = tk.Canvas(viewport, bg=self.colors["canvas"], highlightthickness=0)
+        scrollbar = ttk.Scrollbar(viewport, orient="vertical", command=canvas.yview)
+        scrollbar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+        canvas.configure(yscrollcommand=scrollbar.set)
+        inner = ttk.Frame(canvas, padding=(12, 12, 20, 16))
+        window = canvas.create_window((0, 0), window=inner, anchor="nw")
+        inner.bind("<Configure>", lambda _event: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>", lambda event: canvas.itemconfigure(window, width=event.width))
+
+        def wheel(event):
+            canvas.yview_scroll(-int(event.delta / 120), "units")
+
+        canvas.bind("<MouseWheel>", wheel, add=True)
+        return inner
 
     def _build(self):
         header = ttk.Frame(self.root, padding=(24, 16))
@@ -104,6 +263,7 @@ class DataOmniApp:
         self._button(header, "打开 CSV / Excel", self.import_file, primary=True).pack(side="right")
         self._button(header, "TXT 转换", self.open_txt).pack(side="right", padx=8)
         self._button(header, "体验鸢尾花示例", self.load_sample).pack(side="right")
+        self._button(header, "设置", self.open_settings).pack(side="right", padx=8)
         ttk.Separator(self.root).pack(fill="x")
 
         info = ttk.Frame(self.root, padding=(24, 12))
@@ -111,8 +271,9 @@ class DataOmniApp:
         self.summary_var = tk.StringVar(value="从本地文件开始，或打开公开鸢尾花示例")
         ttk.Label(info, textvariable=self.summary_var, style="Section.TLabel").pack(side="left")
         self._button(info, "导出当前数据", self.export_current, rule="data").pack(side="right")
-        self._button(info, "恢复导入数据", self.reset, rule="data").pack(side="right", padx=8)
-        self._button(info, "撤销上一步", self.undo, rule="undo").pack(side="right")
+        self._button(info, "恢复导入数据", self.reset, rule="data", kind="danger").pack(side="right", padx=8)
+        self.undo_button = self._button(info, "撤销上一步", self.undo, rule="undo")
+        self.undo_button.pack(side="right")
 
         quality = ttk.Frame(self.root, padding=(24, 0, 24, 12))
         quality.pack(fill="x")
@@ -123,106 +284,183 @@ class DataOmniApp:
 
         body = ttk.Panedwindow(self.root, orient="horizontal")
         body.pack(fill="both", expand=True, padx=24, pady=(0, 12))
-        left_outer = ttk.Frame(body, width=312)
+        left_outer = ttk.Frame(body, width=344)
         body.add(left_outer, weight=0)
-        scroll = tk.Canvas(left_outer, bg=WHITE, highlightthickness=0, width=300)
-        bar = ttk.Scrollbar(left_outer, orient="vertical", command=scroll.yview)
-        bar.pack(side="right", fill="y")
-        scroll.pack(fill="both", expand=True)
-        scroll.configure(yscrollcommand=bar.set)
-        left = ttk.Frame(scroll, padding=(0, 0, 16, 8))
-        slot = scroll.create_window((0, 0), window=left, anchor="nw")
-        left.bind("<Configure>", lambda e: scroll.configure(scrollregion=scroll.bbox("all")))
-        scroll.bind("<Configure>", lambda e: scroll.itemconfigure(slot, width=e.width))
+        try:
+            body.paneconfigure(left_outer, minsize=320, weight=0)
+        except tk.TclError:
+            pass
+        self.left_notebook = ttk.Notebook(left_outer)
+        self.left_notebook.pack(fill="both", expand=True)
+        self.import_tab = ttk.Frame(self.left_notebook)
+        self.txt_tab = ttk.Frame(self.left_notebook)
+        self.clean_tab = ttk.Frame(self.left_notebook)
+        self.viz_tab = ttk.Frame(self.left_notebook)
+        for page, text in ((self.import_tab, "数据导入"), (self.txt_tab, "TXT 转换"),
+                           (self.clean_tab, "数据清洗"), (self.viz_tab, "可视化")):
+            self.left_notebook.add(page, text=text)
 
-        def wheel(event):
-            if str(event.widget).startswith(str(left_outer)):
-                scroll.yview_scroll(-int(event.delta / 120), "units")
-        self.root.bind("<MouseWheel>", wheel, add=True)
-        ttk.Label(left, text="目标分析字段", style="Section.TLabel").pack(anchor="w")
-        ttk.Label(left, text="可多选；向下滚动可见编码与绘图设置", style="Muted.TLabel").pack(anchor="w", pady=(4, 8))
-        fields_frame = ttk.Frame(left)
+        import_page = self._scroll_page(self.import_tab)
+        ttk.Label(import_page, text="从数据文件开始", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(import_page, text="支持 CSV、XLSX、XLS；导入后会在右侧预览字段和缺失概览。",
+                  style="Muted.TLabel", wraplength=280).pack(anchor="w", pady=(4, 14))
+        self._button(import_page, "选择数据文件", self.import_file, primary=True).pack(fill="x", pady=4)
+        self._button(import_page, "体验鸢尾花示例", self.load_sample).pack(fill="x", pady=4)
+        ttk.Label(import_page, text="当前工作流", style="Section.TLabel").pack(anchor="w", pady=(22, 6))
+        ttk.Label(import_page, text="1  导入或转换数据\n2  在清洗页选择字段并处理\n3  在可视化页生成图表\n4  右侧切换预览、建模和辅助优化",
+                  style="Muted.TLabel", justify="left", wraplength=280).pack(anchor="w")
+
+        txt_page = self._scroll_page(self.txt_tab)
+        ttk.Label(txt_page, text="TXT 一键转换", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(txt_page, text="自动识别编码和分隔符，先预览前 10 行，再确认导入或导出 CSV / XLSX。",
+                  style="Muted.TLabel", wraplength=280).pack(anchor="w", pady=(4, 14))
+        self._button(txt_page, "打开 TXT 转换窗口", self.open_txt, primary=True).pack(fill="x", pady=4)
+        ttk.Label(txt_page, text="支持 UTF-8、GBK、GB18030、UTF-16 和常见分隔符；需要时可手动指定。",
+                  style="Muted.TLabel", wraplength=280).pack(anchor="w", pady=(12, 0))
+
+        clean_page = self._scroll_page(self.clean_tab)
+        ttk.Label(clean_page, text="选择目标字段", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(clean_page, text="可多选；清洗操作只作用于当前数据，会保留一步撤销。",
+                  style="Muted.TLabel", wraplength=280).pack(anchor="w", pady=(4, 8))
+        fields_frame = ttk.Frame(clean_page)
         fields_frame.pack(fill="x")
         self.fields = tk.Listbox(fields_frame, selectmode="extended", exportselection=False, height=5,
-                                 bg=SURFACE, fg=INK, selectbackground=BLUE, selectforeground=WHITE,
-                                 relief="flat", highlightthickness=1, highlightcolor=BLUE, highlightbackground=BORDER,
+                                 bg=self.colors["surface"], fg=self.colors["ink"], selectbackground=self.colors["brand"], selectforeground=self.colors["selection_fg"],
+                                 relief="flat", highlightthickness=1, highlightcolor=self.colors["brand"], highlightbackground=self.colors["border"],
                                  activestyle="dotbox", font=(self.font, -14))
         self.fields.pack(side="left", fill="both", expand=True)
         fs = ttk.Scrollbar(fields_frame, command=self.fields.yview)
         fs.pack(side="right", fill="y")
         self.fields.configure(yscrollcommand=fs.set)
         self.controls.append((self.fields, "data", "normal"))
-        field_buttons = ttk.Frame(left)
+        field_buttons = ttk.Frame(clean_page)
         field_buttons.pack(fill="x", pady=8)
         self._button(field_buttons, "全选字段", lambda: self.fields.selection_set(0, "end"), rule="data").pack(side="left")
         self._button(field_buttons, "仅选数值", self.select_numeric, rule="data").pack(side="left", padx=8)
 
-        self._section(left, "基础清洗")
+        self._section(clean_page, "基础清洗")
         self.missing_var = tk.StringVar(value="均值填充")
-        self._combo(left, self.missing_var, ["删除缺失行", "均值填充", "中位数填充", "众数填充", "自定义填充"], rule="data").pack(fill="x", pady=(8, 4))
+        self._combo(clean_page, self.missing_var, ["删除缺失行", "均值填充", "中位数填充", "众数填充", "自定义填充"], rule="data").pack(fill="x", pady=(8, 4))
         self.custom_var = tk.StringVar()
-        self.custom_entry = ttk.Entry(left, textvariable=self.custom_var)
+        self.custom_entry = ttk.Entry(clean_page, textvariable=self.custom_var)
         self.custom_entry.pack(fill="x", pady=4)
         self.controls.append((self.custom_entry, "custom", "normal"))
         self.missing_var.trace_add("write", lambda *_: self._sync_controls())
-        ttk.Label(left, text="自定义值仅在选择自定义填充时启用", style="Muted.TLabel").pack(anchor="w")
-        self._button(left, "处理缺失值", self.clean_missing, rule="data").pack(fill="x", pady=8)
-        row = ttk.Frame(left)
+        ttk.Label(clean_page, text="自定义值仅在选择自定义填充时启用", style="Muted.TLabel").pack(anchor="w")
+        self._button(clean_page, "处理缺失值", self.clean_missing, rule="data", primary=True).pack(fill="x", pady=8)
+        row = ttk.Frame(clean_page)
         row.pack(fill="x", pady=4)
         self.outlier_var, self.outlier_action_var = tk.StringVar(value="箱线图法"), tk.StringVar(value="删除异常行")
         self._combo(row, self.outlier_var, ["箱线图法", "3σ 原则"], rule="data", width=11).pack(side="left", fill="x", expand=True)
         self._combo(row, self.outlier_action_var, ["删除异常行", "中位数替换"], rule="data", width=12).pack(side="left", fill="x", expand=True, padx=(8, 0))
-        row = ttk.Frame(left)
+        # 异常值操作属于清洗页，挂在当前页容器上，避免引用已不存在的旧布局变量。
+        row = ttk.Frame(clean_page)
         row.pack(fill="x", pady=4)
         self._button(row, "识别异常值", self.inspect_outliers, rule="data").pack(side="left", fill="x", expand=True)
         self._button(row, "处理异常值", self.clean_outliers, rule="data").pack(side="left", fill="x", expand=True, padx=(8, 0))
-        self._button(left, "整行重复值一键去重", self.deduplicate, rule="data").pack(fill="x", pady=8)
+        self._button(clean_page, "整行重复值一键去重", self.deduplicate, rule="data").pack(fill="x", pady=8)
         self.encode_var = tk.StringVar(value="归一化 [0, 1]")
-        self._combo(left, self.encode_var, ["归一化 [0, 1]", "独热编码", "标签编码"], rule="data").pack(fill="x", pady=4)
-        self._button(left, "应用标准化 / 编码", self.encode, rule="data").pack(fill="x", pady=8)
+        self._combo(clean_page, self.encode_var, ["归一化 [0, 1]", "独热编码", "标签编码"], rule="data").pack(fill="x", pady=4)
+        self._button(clean_page, "应用标准化 / 编码", self.encode, rule="data").pack(fill="x", pady=8)
 
-        self._section(left, "统计可视化")
+        viz_page = self._scroll_page(self.viz_tab)
+        self._section(viz_page, "统计可视化")
         self.kind_var, self.x_var, self.y_var = tk.StringVar(value="直方图"), tk.StringVar(), tk.StringVar()
-        self._combo(left, self.kind_var, list(CHART_TYPES), rule="data").pack(fill="x", pady=8)
-        ttk.Label(left, text="X / 分类字段", style="Muted.TLabel").pack(anchor="w")
-        self.x_combo = self._combo(left, self.x_var, [], rule="data")
+        self._combo(viz_page, self.kind_var, list(CHART_TYPES), rule="data").pack(fill="x", pady=8)
+        ttk.Label(viz_page, text="X / 分类字段", style="Muted.TLabel").pack(anchor="w")
+        self.x_combo = self._combo(viz_page, self.x_var, [], rule="data")
         self.x_combo.pack(fill="x", pady=4)
-        ttk.Label(left, text="Y 字段（仅散点图需要）", style="Muted.TLabel").pack(anchor="w")
-        self.y_combo = self._combo(left, self.y_var, [], rule="scatter")
+        ttk.Label(viz_page, text="Y 字段（仅散点图需要）", style="Muted.TLabel").pack(anchor="w")
+        self.y_combo = self._combo(viz_page, self.y_var, [], rule="scatter")
         self.y_combo.pack(fill="x", pady=4)
         self.kind_var.trace_add("write", lambda *_: self._sync_controls())
-        self._button(left, "生成图表", self.draw_chart, rule="data", primary=True).pack(fill="x", pady=8)
-        self._button(left, "保存图表图片", self.save_figure, rule="figure").pack(fill="x")
-        ttk.Label(left, text="分类图按数量统计，最多展示 15 类；\n其余合并，缺失值不计入分类占比。", style="Muted.TLabel").pack(anchor="w", pady=8)
+        for variable in (self.kind_var, self.x_var, self.y_var):
+            variable.trace_add("write", lambda *_: self._schedule_chart_preview())
+        self._button(viz_page, "生成图表", self.draw_chart, rule="data", primary=True).pack(fill="x", pady=8)
+        self._button(viz_page, "保存图表图片", self.save_figure, rule="figure").pack(fill="x")
+        self._button(viz_page, "复制图表到剪贴板", self.copy_chart, rule="figure").pack(fill="x", pady=(6, 0))
+        ttk.Label(viz_page, text="图表样式（修改后自动预览）", style="Section.TLabel").pack(anchor="w", pady=(14, 4))
+        self.chart_title_var = tk.StringVar()
+        self.chart_xlabel_var = tk.StringVar()
+        self.chart_ylabel_var = tk.StringVar()
+        self.chart_palette_var = tk.StringVar(value="Blues")
+        for label, variable in (("标题", self.chart_title_var), ("X 轴名称", self.chart_xlabel_var), ("Y 轴名称", self.chart_ylabel_var)):
+            ttk.Label(viz_page, text=label, style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
+            entry = ttk.Entry(viz_page, textvariable=variable)
+            entry.pack(fill="x", pady=(2, 0))
+            self.controls.append((entry, "data", "normal"))
+            variable.trace_add("write", lambda *_: self._schedule_chart_preview())
+        ttk.Label(viz_page, text="配色方案", style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
+        palette_combo = self._combo(viz_page, self.chart_palette_var,
+                                    ["Blues", "viridis", "Set2", "muted", "pastel", "deep", "colorblind"], rule="data")
+        palette_combo.pack(fill="x", pady=(2, 0))
+        self.chart_palette_var.trace_add("write", lambda *_: self._schedule_chart_preview())
+        dpi_row = ttk.Frame(viz_page)
+        dpi_row.pack(fill="x", pady=(6, 0))
+        ttk.Label(dpi_row, text="导出 DPI").pack(side="left")
+        self.chart_dpi_var = tk.StringVar(value="300")
+        self.chart_dpi = ttk.Spinbox(dpi_row, from_=72, to=1200, increment=50, textvariable=self.chart_dpi_var, width=8)
+        self.chart_dpi.pack(side="right")
+        self.controls.append((self.chart_dpi, "figure", "normal"))
+        ttk.Label(viz_page, text="分类图按数量统计，最多展示 15 类；\n其余合并，缺失值不计入分类占比。", style="Muted.TLabel", wraplength=280).pack(anchor="w", pady=8)
 
         right = ttk.Frame(body, padding=(16, 0, 0, 0))
         body.add(right, weight=1)
         self.tabs = ttk.Notebook(right)
         self.tabs.pack(fill="both", expand=True)
         self.preview_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
-        self.schema_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
-        self.chart_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
-        self.log_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
-        for panel, text in ((self.preview_tab, "数据预览"), (self.schema_tab, "字段与缺失"), (self.chart_tab, "图表预览"), (self.log_tab, "操作记录")):
+        self.model_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
+        self.optimization_tab = ttk.Frame(self.tabs, padding=(12, 12, 12, 12))
+        for panel, text in ((self.preview_tab, "数据预览"), (self.model_tab, "智能建模"), (self.optimization_tab, "辅助优化")):
             self.tabs.add(panel, text=text)
-        ttk.Label(self.preview_tab, text="前 10 行预览。清洗、绘图和导出始终使用完整数据。", style="Muted.TLabel").pack(anchor="w", pady=(0, 8))
-        self.data_tree = self._tree(self.preview_tab)
+        ttk.Label(self.preview_tab, text="前 10 行预览、字段类型和图表结果；清洗、建模和导出始终使用完整数据。", style="Muted.TLabel").pack(anchor="w", pady=(0, 8))
+        self.preview_tabs = ttk.Notebook(self.preview_tab)
+        self.preview_tabs.pack(fill="both", expand=True)
+        self.preview_data_tab = ttk.Frame(self.preview_tabs, padding=(0, 8, 0, 0))
+        self.schema_tab = ttk.Frame(self.preview_tabs, padding=(0, 8, 0, 0))
+        self.chart_tab = ttk.Frame(self.preview_tabs, padding=(0, 8, 0, 0))
+        self.log_tab = ttk.Frame(self.preview_tabs, padding=(0, 8, 0, 0))
+        for panel, text in ((self.preview_data_tab, "前 10 行"), (self.schema_tab, "字段与缺失"),
+                            (self.chart_tab, "图表预览"), (self.log_tab, "操作记录")):
+            self.preview_tabs.add(panel, text=text)
+        self.data_tree = self._tree(self.preview_data_tab)
         self.schema_tree = self._tree(self.schema_tab)
         self.chart_empty = ttk.Label(self.chart_tab, text="选择图表类型和字段，然后点击「生成图表」。", style="Muted.TLabel")
         self.chart_empty.pack(pady=48)
-        self.log = tk.Text(self.log_tab, wrap="word", state="disabled", bg=WHITE, fg=INK,
+        self.log = tk.Text(self.log_tab, wrap="word", state="disabled", bg=self.colors["canvas"], fg=self.colors["ink"],
                            relief="flat", padx=16, pady=16, font=(self.font, -14))
         self.log.pack(fill="both", expand=True)
-        self.model_tab = ttk.Frame(self.tabs, padding=(0, 12, 0, 0))
-        self.tabs.add(self.model_tab, text="智能建模")
         self.model_panel = ModelPanel(self, self.model_tab)
+        self._build_optimization_tab()
         footer = ttk.Frame(self.root, padding=(24, 8))
         # 底部状态先占位，避免窄窗口下被表格的请求高度挤出。
         footer.pack(side="bottom", fill="x", before=body)
         self.status_var = tk.StringVar(value="就绪  |  所有处理在本地完成")
-        ttk.Label(footer, textvariable=self.status_var, style="Muted.TLabel").pack(side="left", fill="x", expand=True)
+        status_surface = ttk.Frame(footer, style="Status.TFrame")
+        status_surface.pack(side="left", fill="x", expand=True)
+        ttk.Label(status_surface, textvariable=self.status_var, style="Status.TLabel").pack(side="left", fill="x", expand=True)
         self.spinner = ttk.Progressbar(footer, mode="indeterminate", length=120)
         self.spinner.pack(side="right")
+
+    def _build_optimization_tab(self):
+        panel = self.optimization_tab
+        heading = ttk.Frame(panel)
+        heading.pack(fill="x", pady=(0, 6))
+        ttk.Label(heading, text="清洗前后质量对比", style="Section.TLabel").pack(side="left")
+        self._button(heading, "导出清洗日志", self.export_clean_log, rule="log").pack(side="right")
+        quality_holder = ttk.Frame(panel)
+        quality_holder.pack(fill="both", expand=True)
+        self.quality_compare_tree = self._tree(quality_holder)
+        log_head = ttk.Frame(panel)
+        log_head.pack(fill="x", pady=(12, 6))
+        ttk.Label(log_head, text="清洗操作日志", style="Section.TLabel").pack(side="left")
+        self._button(log_head, "导出评估结果", self.export_model_metrics, rule="model_result").pack(side="right")
+        log_holder = ttk.Frame(panel)
+        log_holder.pack(fill="both", expand=True)
+        self.operation_tree = self._tree(log_holder)
+
+    def export_model_metrics(self):
+        self.model_panel.export_metrics()
 
     @staticmethod
     def _section(parent, text):
@@ -244,8 +482,7 @@ class DataOmniApp:
         frame.columnconfigure(0, weight=1)
         return tree
 
-    @staticmethod
-    def _fill_tree(tree, frame):
+    def _fill_tree(self, tree, frame):
         tree.delete(*tree.get_children())
         ids = [f"c{i}" for i in range(len(frame.columns))]
         tree.configure(columns=ids)
@@ -255,13 +492,15 @@ class DataOmniApp:
         for i, row in enumerate(frame.itertuples(index=False, name=None)):
             values = ["（缺失）" if pd.isna(v) else str(v)[:200] for v in row]
             tree.insert("", "end", values=values, tags=("even" if i % 2 == 0 else "odd",))
-        tree.tag_configure("odd", background=SURFACE)
+        tree.tag_configure("odd", background=self.colors["surface"])
 
     def _sync_controls(self):
         data = self.session.current is not None
         rules = {"always": True, "data": data, "undo": self.session.previous is not None,
                  "figure": self.figure is not None, "custom": data and self.missing_var.get() == "自定义填充",
-                 "scatter": data and self.kind_var.get() == "散点图"}
+                 "scatter": data and self.kind_var.get() == "散点图",
+                 "log": bool(self.session.operation_records),
+                 "model_result": self.model_panel.result is not None if hasattr(self, "model_panel") else False}
         for widget, rule, normal in self.controls:
             widget.configure(state=normal if rules.get(rule, False) and not self.busy else "disabled")
         if hasattr(self, "model_panel"):
@@ -381,6 +620,11 @@ class DataOmniApp:
         self.log.delete("1.0", "end")
         self.log.insert("end", "\n\n".join(self.session.history))
         self.log.configure(state="disabled")
+        comparison = self.session.last_quality_comparison
+        if comparison is None:
+            comparison = compare_quality(self.session.original, frame)
+        self._fill_tree(self.quality_compare_tree, comparison)
+        self._fill_tree(self.operation_tree, records_frame(self.session.operation_records))
         self._discard_chart()
         if hasattr(self, "model_panel"):
             self.model_panel.refresh()
@@ -407,6 +651,7 @@ class DataOmniApp:
         if not names:
             raise ValueError("Excel 文件没有工作表。")
         win = tk.Toplevel(self.root)
+        self._apply_native_theme(win)
         win.title("选择工作表")
         win.transient(self.root)
         panel = ttk.Frame(win, padding=24)
@@ -430,10 +675,10 @@ class DataOmniApp:
             frame = self.session.current
             self.run_job("导出数据", lambda: export_data(frame, path), lambda _: None)
 
-    def _apply(self, label, operation):
+    def _apply(self, label, operation, *, operation_type=None, fields=(), parameters=None):
         frame = self.session.current
         def success(result):
-            self.session.commit(result, label)
+            self.session.commit(result, label, operation_type=operation_type, fields=fields, parameters=parameters)
             self.refresh()
         self.run_job(label, lambda: operation(frame), success)
 
@@ -445,7 +690,8 @@ class DataOmniApp:
             value = self.custom_var.get()
             if strategy == "custom" and not value.strip():
                 raise ValueError("请输入自定义填充值。")
-            self._apply(name + "：" + ", ".join(cols), lambda f: cleaner.handle_missing(f, strategy, cols, value))
+            self._apply(name + "：" + ", ".join(cols), lambda f: cleaner.handle_missing(f, strategy, cols, value),
+                        operation_type="缺失值处理", fields=cols, parameters={"策略": strategy, "自定义值": value if strategy == "custom" else ""})
         self.guard(action)
 
     def _outlier_options(self):
@@ -466,11 +712,13 @@ class DataOmniApp:
             cols, method = self._outlier_options()
             operation = "drop" if self.outlier_action_var.get() == "删除异常行" else "median"
             self._apply(f"{self.outlier_var.get()} / {self.outlier_action_var.get()}：{', '.join(cols)}",
-                        lambda f: cleaner.handle_outliers(f, cols, method, operation))
+                        lambda f: cleaner.handle_outliers(f, cols, method, operation),
+                        operation_type="异常值处理", fields=cols,
+                        parameters={"方法": method, "操作": operation})
         self.guard(action)
 
     def deduplicate(self):
-        self._apply("整行去重", cleaner.remove_duplicates)
+        self._apply("整行去重", cleaner.remove_duplicates, operation_type="重复值去重")
 
     def encode(self):
         def action():
@@ -479,12 +727,15 @@ class DataOmniApp:
                 frame = self.session.current
                 def success(pair):
                     result, mapping = pair
-                    self.session.commit(result, f"标签编码：{mapping!r}；缺失值编码为 -1")
+                    self.session.commit(result, f"标签编码：{mapping!r}；缺失值编码为 -1",
+                                        operation_type="数据标准化/编码", fields=cols,
+                                        parameters={"方式": name, "映射": mapping, "缺失值编码": -1})
                     self.refresh()
                 self.run_job("标签编码", lambda: cleaner.label_encode(frame, cols), success)
             else:
                 fn = cleaner.normalize_data if name.startswith("归一化") else cleaner.one_hot_encode
-                self._apply(name + "：" + ", ".join(cols), lambda f: fn(f, cols))
+                self._apply(name + "：" + ", ".join(cols), lambda f: fn(f, cols),
+                            operation_type="数据标准化/编码", fields=cols, parameters={"方式": name})
         self.guard(action)
 
     def undo(self):
@@ -495,26 +746,79 @@ class DataOmniApp:
             self.guard(lambda: (self.session.reset(), self.refresh(), self.status_var.set("已恢复导入数据")))
 
     def draw_chart(self):
-        def action():
-            # Matplotlib/Tk 渲染只在主线程发生。
-            figure = generate_chart(self.session.current, self.kind_var.get(), self.x_var.get(), self.y_var.get())
-            self._discard_chart()
-            self.chart_empty.pack_forget()
-            self.figure = figure
-            self.canvas = FigureCanvasTkAgg(figure, master=self.chart_tab)
-            self.toolbar = NavigationToolbar2Tk(self.canvas, self.chart_tab, pack_toolbar=False)
-            self.toolbar.pack(side="bottom", fill="x")
-            self.canvas.get_tk_widget().pack(fill="both", expand=True)
-            self.canvas.draw()
-            self.tabs.select(self.chart_tab)
-            self.status_var.set("图表已生成，可保存图片")
-            self._sync_controls()
-        self.guard(action)
+        self.guard(lambda: self._render_chart(select_tab=True))
+
+    def _render_chart(self, *, select_tab=False):
+        if self.session.current is None:
+            raise ValueError("请先导入数据。")
+        figure = generate_chart(
+            self.session.current, self.kind_var.get(), self.x_var.get(), self.y_var.get(),
+            title=self.chart_title_var.get().strip() or None,
+            xlabel=self.chart_xlabel_var.get().strip() or None,
+            ylabel=self.chart_ylabel_var.get().strip() or None,
+            palette=self.chart_palette_var.get())
+        self._discard_chart()
+        self.chart_empty.pack_forget()
+        self.figure = figure
+        self.canvas = FigureCanvasTkAgg(figure, master=self.chart_tab)
+        self.toolbar = NavigationToolbar2Tk(self.canvas, self.chart_tab, pack_toolbar=False)
+        self.toolbar.pack(side="bottom", fill="x")
+        self.canvas.get_tk_widget().pack(fill="both", expand=True)
+        self.canvas.draw_idle()
+        if select_tab:
+            # 图表页签属于右侧数据预览 Notebook，不能交给外层 Notebook 选择。
+            self.tabs.select(self.preview_tab)
+            self.preview_tabs.select(self.chart_tab)
+            self.status_var.set("图表已生成，可继续调整样式或导出")
+        self._sync_controls()
+
+    def _schedule_chart_preview(self):
+        if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
+            return
+        if self._chart_preview_after is not None:
+            self.root.after_cancel(self._chart_preview_after)
+        self._chart_preview_after = self.root.after(450, self._preview_chart)
+
+    def _preview_chart(self):
+        self._chart_preview_after = None
+        if self.busy:
+            self._chart_preview_after = self.root.after(300, self._preview_chart)
+            return
+        try:
+            self._render_chart()
+            self.status_var.set("图表预览已按当前样式更新")
+        except Exception as exc:
+            self.status_var.set("图表预览未更新：" + str(exc))
 
     def save_figure(self):
-        path = filedialog.asksaveasfilename(parent=self.root, title="保存图表", defaultextension=".png", filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg"), ("SVG", "*.svg"), ("PDF", "*.pdf")])
+        path = filedialog.asksaveasfilename(parent=self.root, title="保存高清图表", defaultextension=".png", filetypes=[("PNG", "*.png"), ("JPEG", "*.jpg"), ("SVG", "*.svg")])
         if path:
-            self.guard(lambda: (save_chart(self.figure, path), self.status_var.set("图表已保存：" + path)))
+            try:
+                dpi = int(self.chart_dpi_var.get())
+            except ValueError as exc:
+                raise ValueError("DPI 必须是 72 到 1200 之间的整数。") from exc
+            if not 72 <= dpi <= 1200:
+                raise ValueError("DPI 必须在 72 到 1200 之间。")
+            snapshot = deepcopy(self.figure)
+            FigureCanvasAgg(snapshot)
+            self.run_job("导出高清图表", lambda: save_chart(snapshot, path, dpi=dpi),
+                         lambda output: self.status_var.set(f"图表已按 {dpi} DPI 保存：{output}"))
+
+    def copy_chart(self):
+        if self.figure is None:
+            raise ValueError("请先生成图表。")
+        snapshot = deepcopy(self.figure)
+        FigureCanvasAgg(snapshot)
+        self.run_job("复制图表", lambda: copy_figure_to_clipboard(snapshot),
+                     lambda _: self.status_var.set("图表已复制到系统剪贴板"))
+
+    def export_clean_log(self):
+        path = filedialog.asksaveasfilename(parent=self.root, title="导出清洗操作日志", defaultextension=".csv",
+                                            filetypes=[("CSV", "*.csv"), ("TXT", "*.txt")])
+        if path:
+            records = list(self.session.operation_records)
+            self.run_job("导出清洗日志", lambda: export_operation_log(records, path),
+                         lambda output: self.status_var.set("清洗日志已导出：" + str(output)))
 
     def open_txt(self):
         if self.txt_window and self.txt_window.win.winfo_exists():
@@ -526,6 +830,10 @@ class DataOmniApp:
         if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
+        if self.update_monitor is not None:
+            self.update_monitor.close()
+        if self._chart_preview_after is not None:
+            self.root.after_cancel(self._chart_preview_after)
         self.root.after_cancel(self.poll_id)
         if self.figure:
             self._discard_chart()
@@ -534,10 +842,62 @@ class DataOmniApp:
         self.root.destroy()
 
 
+class ThemeSettingsDialog:
+    """设置内即时预览主题，取消恢复，保存写入用户配置。"""
+    def __init__(self, app):
+        self.app = app
+        self.previous = app.theme_key
+        self.win = tk.Toplevel(app.root)
+        self.win.title("DataOmni 设置")
+        self.win.transient(app.root)
+        self.win.resizable(False, False)
+        self.win.protocol("WM_DELETE_WINDOW", self.cancel)
+        panel = ttk.Frame(self.win, padding=24)
+        panel.pack(fill="both", expand=True)
+        ttk.Label(panel, text="界面主题", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(panel, text=f"智数全析 DataOmni {__version__}", style="Muted.TLabel").pack(anchor="w", pady=(4, 0))
+        ttk.Label(panel, text="选择浅色或深色工作表面；点击主题可即时预览。",
+                  style="Muted.TLabel").pack(anchor="w", pady=(4, 12))
+        self.selected = tk.StringVar(value=self.previous)
+        for key, spec in THEMES.items():
+            ttk.Radiobutton(panel, text=spec["label"], value=key, variable=self.selected,
+                            command=self.preview).pack(anchor="w", fill="x", pady=3)
+        buttons = ttk.Frame(panel)
+        buttons.pack(fill="x", pady=(20, 0))
+        ttk.Button(buttons, text="取消", command=self.cancel).pack(side="right")
+        ttk.Button(buttons, text="保存", command=self.save, style="Primary.TButton").pack(side="right", padx=(0, 8))
+        app._apply_native_theme(self.win)
+        self.win.grab_set()
+        self.win.update_idletasks()
+        self.win.minsize(360, self.win.winfo_reqheight())
+
+    def preview(self):
+        self.app.set_theme(self.selected.get())
+        self.app.status_var.set("主题预览中；保存后下次启动继续使用")
+
+    def cancel(self):
+        self.app.set_theme(self.previous)
+        self.app.status_var.set("主题更改已取消")
+        self.win.destroy()
+        self.app.settings_window = None
+
+    def save(self):
+        try:
+            save_theme(self.selected.get())
+        except Exception as exc:
+            self.app.error(exc)
+            return
+        self.app.theme_key = self.selected.get()
+        self.app.status_var.set("界面主题已保存")
+        self.win.destroy()
+        self.app.settings_window = None
+
+
 class TxtConverterDialog:
     def __init__(self, app):
         self.app = app
         self.win = tk.Toplevel(app.root)
+        app._apply_native_theme(self.win)
         self.win.title("TXT 一键转换 | 预览后确认")
         self.win.geometry("920x600")
         self.win.minsize(760, 520)
@@ -594,6 +954,7 @@ class TxtConverterDialog:
         for variable in (self.path, self.sep, self.custom_sep, self.encoding, self.header, self.start, self.no_header):
             variable.trace_add("write", self.invalidate)
         self.invalidate()
+        app._apply_native_theme(self.win)
         self.win.grab_set()
 
     def _button(self, parent, text, command, primary=False):
@@ -710,11 +1071,17 @@ class TxtConverterDialog:
 
 
 def main():
+    import sys
+    # 独立验收入口同时随冻结程序分发，允许在没有 Python 的环境检查资源与功能。
+    if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
+        from frozen_smoke import run
+        return run(Path(sys.argv[2]))
     enable_windows_dpi()
     root = tk.Tk()
-    DataOmniApp(root)
+    app = DataOmniApp(root)
+    app.start_update_check()
     root.mainloop()
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

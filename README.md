@@ -1,8 +1,10 @@
 # 智数全析 DataOmni
 
-课程原型第二阶段：数据导入、清洗、可视化与智能建模的 Python / Tkinter 桌面应用。所有业务处理在本地完成，依赖准备后无需联网；包含回归、分类、聚类和结果导出。
+正式版本 **0.0.0**：数据导入、清洗、可视化、智能建模与辅助优化的 Python / Tkinter 桌面应用。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。功能包含回归、分类、聚类、结果导出、质量对比、清洗撤销、操作日志和图表高清导出。
 
 ## 启动
+
+Windows 64 位用户可直接运行 `release/DataOmni.exe`，无需安装 Python；或运行 `release/DataOmni-Setup.exe`，按向导安装至当前用户目录。安装包提供开始菜单、桌面快捷方式和卸载入口。程序不会自动保存当前数据会话，退出前请导出数据；卸载不删除主题配置或用户分析文件。
 
 当前项目 `.venv` 已安装所需依赖。Windows 双击 `start_dataomni.bat`，或在项目根目录执行：
 
@@ -13,6 +15,8 @@
 PyCharm 选择现有解释器 `.venv\Scripts\python.exe`，运行 `main_gui.py`。Windows 原型默认窗口 1280×840，最低 1040×700；左侧操作区可用滚轮或滚动条向下查看编码、绘图设置。
 
 新机器需 Python 3.13（含 Tkinter），创建项目虚拟环境后安装依赖。`requirements-lock.txt` 包含本机验证过的 scikit-learn 及精确依赖版本；不要把另一台机器的 `.venv` 直接复制使用。
+
+界面默认使用 IBM 蓝系浅色主题。点击顶部「设置」可即时预览 IBM 浅色/深色、暖白浅色/深色四套主题；「取消」回滚预览，「保存」写入用户配置并在下次启动继续使用。左侧 Notebook 按数据导入、TXT 转换、数据清洗、可视化分组，右侧按数据预览、智能建模、辅助优化分组；窗口最低 1040×700，右侧表格和图表区随窗口伸缩。
 
 ```powershell
 python -m venv .venv
@@ -28,7 +32,7 @@ python -m venv .venv
 4. 选择缺失值处理策略后点击「处理缺失值」。自定义值在文本字段中保持文本，在数值字段中解析为有限数值；全部缺失列不能计算均值、中位数或众数，请改用自定义填充。
 5. 异常值支持 3σ 原则、箱线图法；「识别异常值」只统计、不修改。「处理异常值」支持删除任意所选列异常的整行，或使用该列正常样本的中位数替换。缺失值不判为异常。
 6. 「整行重复值一键去重」检查整行，与目标字段选择无关。归一化、独热编码、标签编码作用于所选字段。归一化映射到 [0,1]，常数列非缺失值变为 0；独热编码将缺失作为单独类别；标签编码按首次出现顺序从 0 编号、缺失为 -1，映射记录于「操作记录」。
-7. 向下滚动左侧，选择图表类型及 X 字段，散点图额外选择 Y 字段，点击「生成图表」。分类饼图/柱状图按类别频数统计；直方图、箱线图、散点图要求数值字段。生成后可预览、缩放并保存 PNG、JPEG、SVG 或 PDF。
+7. 向下滚动左侧，选择图表类型及 X 字段，散点图额外选择 Y 字段，点击「生成图表」。分类饼图/柱状图按类别频数统计；直方图、箱线图、散点图要求数值字段。生成后可预览、缩放并保存 PNG、JPEG 或 SVG；可设置 72–1200 DPI，也可复制当前图表到 Windows 剪贴板。
 8. 清洗后原图会失效，请重新绘图。「撤销上一步」仅保存一步；「恢复导入数据」恢复本次导入快照，也可以撤销。重新导入会重置历史。退出前用「导出当前数据」保存 CSV 或 XLSX；会话不自动持久化。
 
 ## TXT 转 CSV / Excel
@@ -53,6 +57,10 @@ python -m venv .venv
 | `model_trainer.py` | 独立的回归、分类、聚类训练，评估图表及结果导出 |
 | `model_gui.py` | 智能建模控件、异步训练和结果预览/导出 |
 | `main_gui.py` | Tkinter 布局、输入校验、按钮绑定、后台任务结果提交 |
+| `version.py` | 唯一版本来源、发布日期、说明与下载地址 |
+| `updater.py` | 标准库后台更新检查、清单校验、主线程结果通知 |
+| `build.py` / `installer.nsi` | PyInstaller 单文件构建、NSIS 当前用户安装包及四件套校验 |
+| `frozen_smoke.py` | 隔离环境下源码与 EXE 共用的离线功能验收 |
 
 清洗函数成功返回新 DataFrame，不修改输入；`label_encode` 返回 `(DataFrame, mapping)`；异常识别返回逐单元格布尔 DataFrame。业务函数不读取 GUI 状态、没有固定数据集字段，可由第二阶段建模模块直接复用。
 
@@ -76,10 +84,10 @@ export_data(df, "cleaned.xlsx")
 `examples/iris.csv` 是 [UCI Iris 官方公开数据](https://archive.ics.uci.edu/dataset/53/iris)，150 行、5 列，作者 R. A. Fisher；仅将表头翻译成中文并转为 UTF-8 BOM CSV。来源、下载日期、原始 SHA-256 见 `examples/iris.source.json`。课程演示使用请保留来源与 CC BY 4.0 署名。
 
 ```powershell
-# 完整离线验收（含真实 Tk 窗口），日志保存到 release/stage2-validation/
-.\.venv\Scripts\python.exe -X utf8 -B release\stage2-validation\run_validation.py
+# 完整离线验收（含真实 Tk 窗口）；生成文件均在草稿/release-validation/
+.\.venv\Scripts\python.exe -X utf8 -B -m unittest discover -s tests -v
 # 只运行独立建模测试，不弹出 Tk 窗口
-.\.venv\Scripts\python.exe -X utf8 -B release\stage2-validation\test_stage2.py
+.\.venv\Scripts\python.exe -X utf8 -B tests\test_stage2.py
 ```
 
 ### 智能建模
@@ -92,15 +100,46 @@ export_data(df, "cleaned.xlsx")
 
 模型接口可脱离 GUI 使用：`train_regression`、`train_classification`、`train_clustering` 均接收 DataFrame 和字段名，返回 `ModelResult`；`export_metrics`、`export_predictions`、`export_figures` 可独立导出。
 
-本轮验收包含 8 项第一阶段业务测试、13 项独立建模测试、7 项真实 Tk GUI 测试，共 28 项。使用 Scikit-learn 内置公开 Iris、Diabetes、Breast Cancer 数据，离线覆盖五种算法、二分类/多分类 ROC、混合类别特征、缺失数据、训练集预处理隔离及所有导出格式。测试脚本、日志、导出示例及控件边界记录均在 `release/stage2-validation/`；最终结果见该目录 `validation-summary.json`。GUI 文件对话框由自动化替换返回值；未采集屏幕截图，未进行人工视觉或文件对话框验收。
+### 辅助优化
+
+1. 清洗或编码后切换到「辅助优化」页，可查看当前数据与导入快照的行数、列数、缺失值、缺失行、重复值和完整率对比。
+2. 每次清洗提交前会保存一份快照；点击顶部「撤销上一步」只恢复最近一步。没有可撤销快照时会提示，不会修改数据。
+3. 操作记录包含时间、操作类型、字段、参数及清洗前后关键指标，可在辅助优化页导出 CSV 或 TXT。建模评估结果沿用「导出评估结果」接口，避免产生第二套格式。
+4. 生成基础图表后，可设置标题、X/Y 轴名称、配色方案；输入变化会自动刷新预览。设置导出 DPI（72–1200）后，可将当前单图保存为 PNG、JPG 或 SVG。
+5. 「复制图表到剪贴板」在 Windows 上写入位图剪贴板；其他平台会给出明确失败提示，不影响图表保存。
+
+基础回归包含 8 项第一阶段业务测试、13 项独立建模测试、3 项第三阶段辅助函数测试、8 项真实 Tk GUI 测试；另有主题、更新和发布测试。使用 Scikit-learn 内置公开 Iris、Diabetes、Breast Cancer 数据，离线覆盖五种算法、二分类/多分类 ROC、混合类别特征、缺失数据、训练集预处理隔离、质量对比、撤销、日志 CSV/TXT、450 DPI PNG/JPG/SVG 及错误提示。测试源码现统一位于 `tests/`，输出位于 `草稿/release-validation/`；不向 release 写测试文件。GUI 文件对话框由自动化替换返回值；宽屏、窄屏、最小尺寸界面截图保留在 `草稿/screenshots/ui_refresh_*.png`。
+
+## 打包与更新
+
+本次实际产物、哈希、安装/卸载验证及远端限制见 [0.0.0 交付报告](RELEASE_DELIVERY_0.0.0.md)。
+
+`version.py` 是唯一运行版本来源。下次发版时更新其中的版本、日期与说明，并同步 `CHANGELOG.md`；构建脚本会自动写入 EXE/安装包 Windows 文件属性、SHA-256 和更新清单。
+
+构建环境为 Python 3.13、项目 `.venv`、`requirements-lock.txt` 运行依赖、`requirements-build.txt` 构建依赖及已安装的 NSIS。PyInstaller 仅用于构建，程序运行不需要它。脚本不自动联网安装工具；首次安装构建依赖需经授权。
+
+```powershell
+# 先运行 tests 中的全部回归，再构建。编译器不在 PATH 时显式指定路径。
+.\.venv\Scripts\python.exe -X utf8 -B build.py --makensis "D:\Language\C++\w64devkit\bin\makensis.exe" --publish
+# 仅检查最终四件套并从隔离工作目录运行 EXE 自检
+.\.venv\Scripts\python.exe -X utf8 -B build.py --verify-only
+```
+
+不加 `--publish` 时产物仅写入 `草稿/build/<时间>/candidate/`。加上该参数后，EXE 自检和安装包编译、校验全部成功才将旧 release 移入 `草稿/回收站/release-<时间>/` 并替换。失败不会先清空旧目录。release 最终只有 `DataOmni.exe`、`DataOmni.exe.sha256`、`DataOmni-Setup.exe`、`update.json`；日志、自检输出和构建记录都在草稿中。
+
+更新地址：`https://raw.githubusercontent.com/Chen-06-call/DataOmni/main/release/update.json`。启动 1.5 秒后在后台检查一次，单次网络操作超时 5 秒；同版、旧版、网络和格式错误均静默。仅接受三段数字正式版本及本项目 HTTPS GitHub Release 地址。发现新版本时显示说明，点击「前往下载新版本」才打开系统浏览器，不下载或运行安装包。
+
+本地构建不代表远端已发布。请手动将 `release/update.json` 提交至 GitHub `main` 分支，创建 `v0.0.0` Release 并上传 `DataOmni.exe`、`DataOmni.exe.sha256` 和 `DataOmni-Setup.exe`，使清单中的下载地址真实可用。后续版本需使用对应标签和下载链接。
+
+`.gitignore` 按目录忽略虚拟环境、缓存、草稿、构建和验证输出，保留 `examples/iris.csv`、文档图片与四个发布文件。已经跟踪的生成文件需要一次性取消跟踪；本轮这些索引变更保留待用户审阅、提交，不自动提交或推送，也不会抹去原有源码改动。
 
 ## 原型边界
 
-- 项目没有既有版本来源或构建机制；本阶段交付可运行源码包，不虚设版本号、不生成 EXE 安装包。
+- 当前发布目标为 Windows 64 位；已建立 `version.py`、PyInstaller 单文件和 NSIS 安装包流程。尚未进行独立物理新机器、Windows Sandbox 或其他操作系统验收。
 - 图表渲染和数据概览更新仍在主线程，超大数据会有等待；全量读取与三份数据快照需要内存，不是大数据引擎。未做百万行基准测试。
 - 分类图默认最多展示 15 类，尾部合并，不丢失频数；类别缺失不参与占比。数值图会跳过缺失与无穷值，并标注跳过行数。独热编码每字段最多 200 类，防止误选连续数值产生过多列。
 - Excel 公式由读取引擎读取已缓存值，不运行 Excel 计算；加密/损坏文件、特殊复杂工作簿不保证支持。Excel 写出受到其自身行列数上限限制，失败保留原目标文件。
-- Tkinter 不能精确实现字距，中文字体按本机可用字体回退。已在真实 Tk 窗口验证 1280×840、1040×700 下建模控件的边界及可用尺寸，未完成截图视觉、纯人工鼠标/键盘、屏幕阅读器与其他机器验收。
+- Tkinter 不能精确实现字距，中文字体按本机可用字体回退。已在真实 Tk 窗口验证 1440×900、1120×760、1040×700 三档布局及建模控件边界，并保存对应截图；纯人工鼠标/键盘、屏幕阅读器与其他机器验收仍未覆盖。
 - 当前 Seaborn/Matplotlib 箱线图、Pandas/xlrd 会发出上游弃用警告，本机功能验证通过；不代表未来大版本继续兼容，建议使用锁定依赖。
 
-本阶段未包含 PDF/Word 分析报告、自动调参和跨平台安装包。大样本建模会占用本机 CPU/内存；当前随机森林固定 200 棵树，未完成超大数据压力测试。
+本阶段未包含 PDF/Word 分析报告、自动调参和跨平台安装包。大样本建模会占用本机 CPU/内存；当前随机森林固定 200 棵树，未完成超大数据压力测试。剪贴板复制当前只实现 Windows CF_DIB，Linux/macOS 需要使用图片文件导出。

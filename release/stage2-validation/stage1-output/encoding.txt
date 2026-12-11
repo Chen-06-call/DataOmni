@@ -1,2 +1,0 @@
-name;value
-café;12

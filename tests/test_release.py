@@ -1,0 +1,80 @@
+import json
+from pathlib import Path
+import tempfile
+import tkinter as tk
+import unittest
+from unittest.mock import patch
+
+import build
+from main_gui import DataOmniApp
+from updater import UpdateInfo
+from version import __version__
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_four_artifacts_and_hash(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for name in ("DataOmni.exe", "DataOmni-Setup.exe"):
+                (folder / name).write_bytes(b"MZ" + b"0" * 1100)
+            (folder / "DataOmni.exe.sha256").write_text(f"{build.sha256(folder / 'DataOmni.exe')}  DataOmni.exe\n", encoding="utf-8")
+            (folder / "update.json").write_text(json.dumps(build.manifest()), encoding="utf-8")
+            build.validate_release(folder)
+            (folder / "unexpected.txt").touch()
+            with self.assertRaises(RuntimeError):
+                build.validate_release(folder)
+
+    def test_gitignore_keeps_data_resources(self):
+        # 忽略目录而不是所有 CSV/PNG，避免将示例或文档图片漏出源码。
+        text = (build.ROOT / ".gitignore").read_text(encoding="utf-8")
+        self.assertNotIn("*.csv", text.splitlines())
+        self.assertNotIn("*.png", text.splitlines())
+        self.assertIn("!/release/update.json", text)
+
+
+class ReleaseGuiTests(unittest.TestCase):
+    def setUp(self):
+        self.root = tk.Tk()
+        self.app = DataOmniApp(self.root)
+        self.root.update()
+
+    def tearDown(self):
+        self.app.close()
+
+    def test_version_and_repeated_settings(self):
+        self.assertIn(__version__, self.root.title())
+        self.app.open_settings()
+        first = self.app.settings_window
+        self.app.open_settings()
+        self.assertIs(first, self.app.settings_window)
+        first.cancel()
+
+    def test_update_prompt_browser_only_on_click(self):
+        from tkinter import ttk
+        info = UpdateInfo("0.0.1", "测试新版本", build.DOWNLOAD_URL, "2026-12-11")
+        with patch("webbrowser.open", return_value=True) as browser:
+            self.app._offer_update(info)
+            self.root.update()
+            browser.assert_not_called()
+            def walk(widget):
+                yield widget
+                for child in widget.winfo_children():
+                    yield from walk(child)
+            button = next(widget for widget in walk(self.root)
+                          if isinstance(widget, ttk.Button) and widget.cget("text") == "前往下载新版本")
+            button.invoke()
+            browser.assert_called_once_with(info.download_url)
+
+    def test_startup_monitor_canceled_on_close(self):
+        with patch("updater.check_for_update", return_value=None):
+            self.app.start_update_check()
+            monitor = self.app.update_monitor
+            self.app.start_update_check()
+            self.assertIs(self.app.update_monitor, monitor)
+            self.assertIsNotNone(monitor.after_id)
+            monitor.close()
+            self.assertTrue(monitor.closed)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

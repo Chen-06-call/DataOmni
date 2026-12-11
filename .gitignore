@@ -1,0 +1,37 @@
+# Python / 本机开发环境
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.idea/
+.pytest_cache/
+
+# 构建工具与中间文件（源构建脚本仍跟踪）
+/build/
+/dist/
+*.spec
+/.build-deps/
+
+# 验证输出只保留在本地；不全局忽略 CSV/图片，保留 examples 与 docs 资源
+/草稿/
+*.log
+/tests/*-output/
+/tests/.theme-*/
+/tests/.tmp*/
+/tmp*.csv
+/tmp*.xlsx
+/tmp*.png
+/release/*
+!/release/DataOmni.exe
+!/release/DataOmni.exe.sha256
+!/release/DataOmni-Setup.exe
+!/release/update.json
+
+# 用户设置与系统文件
+preferences.json
+.env
+.env.*
+!.env.example
+Thumbs.db
+Desktop.ini
+.DS_Store

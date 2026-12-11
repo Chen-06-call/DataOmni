@@ -1,8 +1,0 @@
-﻿任务,算法,指标,数值,说明,目标字段,特征字段
-聚类,K-Means,轮廓系数,0.45994823920518646,轮廓系数，越接近 1 聚类分离越明显；评估样本数 150,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,聚类数 K,3.0,用户设置,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,有效样本数,150.0,参与聚类,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,忽略行数,0.0,全部特征缺失/非有限,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,簇 0 样本数,53.0,该簇样本数,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,簇 1 样本数,50.0,该簇样本数,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
-聚类,K-Means,簇 2 样本数,47.0,该簇样本数,（无，聚类）,"sepal length (cm), sepal width (cm), petal length (cm), petal width (cm)"
