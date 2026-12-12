@@ -56,6 +56,76 @@ class ModelComparisonResult(ModelResult):
     models: dict[str, ModelResult] = field(default_factory=dict)
 
 
+@dataclass
+class ClusterProfile:
+    """画像快照：原始均值与归一化值同时保留，避免只看相对值误判绝对差异。"""
+    means: pd.DataFrame
+    normalized: pd.DataFrame
+    counts: pd.Series
+    ignored_features: list[str] = field(default_factory=list)
+    notes: list[str] = field(default_factory=list)
+
+
+def compute_cluster_profile(result: ModelResult) -> ClusterProfile:
+    """从聚类结果的原始特征快照计算均值，绝不把当前会话按索引拼接到旧标签。
+
+    原训练函数继续只接受数值；外部聚类结果含文本/类别时画像独立忽略这些列。
+    """
+    if result.task != "聚类" or result.algorithm != "K-Means":
+        raise ValueError("请先完成 K-Means 聚类，再生成群体画像。")
+    data = result.predictions
+    if data.empty or not data.columns.is_unique or "聚类标签" not in data:
+        raise ValueError("聚类结果为空或缺少有效标签，请重新训练。")
+    if data["聚类标签"].isna().any():
+        raise ValueError("聚类标签包含缺失值，请重新训练。")
+    if len(set(result.feature_names)) != len(result.feature_names):
+        raise ValueError("聚类特征名称重复。")
+    numeric, ignored = [], []
+    for name in result.feature_names:
+        column = f"特征：{name}"
+        if column not in data:
+            raise ValueError(f"聚类结果缺少原始特征「{name}」，请重新训练。")
+        if pd.api.types.is_numeric_dtype(data[column]) and not pd.api.types.is_bool_dtype(data[column]):
+            numeric.append(name)
+        else:
+            ignored.append(name)
+    if not numeric: raise ValueError("没有可计算均值的数值特征；文本/类别/布尔字段已忽略。")
+    values = pd.DataFrame({name: pd.to_numeric(data[f"特征：{name}"], errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+                           for name in numeric})
+    values.replace([np.inf, -np.inf], np.nan, inplace=True)
+    labels = data["聚类标签"].reset_index(drop=True)
+    # 以位置对应标签，重复原始索引不会复制/错配样本；groupby 用独立 Series 避免字段名冲突。
+    means = values.groupby(labels, sort=True, observed=True).mean()
+    counts = labels.value_counts(sort=False).reindex(means.index)
+    notes = ["仅使用本次聚类有效样本；按簇先计算原始特征均值，再跨簇逐特征归一化。"]
+    if int(values.isna().sum().sum()):
+        notes.append(f"均值忽略 {int(values.isna().sum().sum())} 个缺失/非有限特征值，不使用训练时的填充值。")
+    unusable = list(means.columns[~np.isfinite(means.to_numpy()).all(axis=0)])
+    if unusable:
+        means = means.drop(columns=unusable)
+        ignored.extend(unusable)
+        notes.append("以下字段至少一个簇没有可用均值，已忽略："+"、".join(unusable))
+    if ignored: notes.append("已忽略非数值/不可计算字段："+"、".join(ignored))
+    if len(means) < 2: raise ValueError("至少需要两个有效簇才能对比群体画像。")
+    if not 3 <= len(means.columns) <= 16:
+        raise ValueError(f"群体雷达图需要 3–16 个有效数值特征，当前 {len(means.columns)} 个；请重新选择特征。"
+                         + ("已忽略："+"、".join(ignored) if ignored else ""))
+    low, high = means.min(), means.max()
+    span = high-low
+    normalized = ((means-low)/span.replace(0, 1)).clip(0, 1)
+    constant = list(span.index[span == 0])
+    if constant: notes.append("跨簇均值相同的字段归一化记为 0："+"、".join(constant))
+    notes.append("0/1 表示本次各簇均值的相对最小/最大，不表示优劣；群体编号只用于展示。")
+    return ClusterProfile(means.copy(), normalized, counts, ignored, notes)
+
+
+def generate_cluster_profile(result: ModelResult, *, palette="tab10", colors=None):
+    """独立生成结果及图，调用方在成功后才追加到模型图表，失败保留原结果。"""
+    from src.core.chart_generator import generate_cluster_radar
+    profile = compute_cluster_profile(result)
+    return profile, generate_cluster_radar(profile, palette=palette, colors=colors)
+
+
 def _validate(frame: pd.DataFrame, features: list[str], target: str | None = None) -> tuple[pd.DataFrame, list[str]]:
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         raise ValueError("当前数据为空，无法建模。")

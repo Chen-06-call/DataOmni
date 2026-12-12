@@ -83,6 +83,11 @@ class ModelPanel:
         inline(self.k_label)
         self.k_spin = ttk.Spinbox(k_group, from_=2, to=20, textvariable=self.k_var, width=7)
         inline(self.k_spin, padx=(8, 0))
+        self.profile_button = ttk.Button(options, text="生成群体画像雷达图", command=lambda: self.app.guard(self.generate_cluster_profile),
+                                         style="Model.TButton", state="disabled")
+        self.profile_button.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(8, 0))
+        self.profile_button.grid_remove()
+        self.app.add_tooltip(self.profile_button, "使用已训练 K-Means 的原始特征快照，按簇求均值后逐特征 Min-Max；至少 3 个数值特征")
 
         body = ttk.Frame(panel)
         stack(body, pady=(4, 0), stretch=True)
@@ -242,6 +247,7 @@ class ModelPanel:
         self.ratio_label.configure(state=state)
         self.k_spin.configure(state="normal" if task == "聚类" else "disabled")
         self.k_label.configure(state="normal" if task == "聚类" else "disabled")
+        self.profile_button.grid() if task == "聚类" else self.profile_button.grid_remove()
         self._refresh_target_values()
         self._exclude_target()
 
@@ -275,13 +281,14 @@ class ModelPanel:
     def _resize_results(self):
         if not hasattr(self, "metric_holder"): return
         comparison = self.mode_var.get() == "多模型对比"
+        portrait = self.result is not None and self.result.task == "聚类" and self.figure_var.get() == "群体画像雷达图"
         compact = comparison and self.app.root.winfo_height() < self.app.px(800)
-        self.metric_holder.configure(height=self.app.px(132 if comparison else 150))
+        self.metric_holder.configure(height=self.app.px(112 if portrait else 132 if comparison else 150))
         width, height = self.result_canvas.winfo_width(), self.result_canvas.winfo_height()
         # 对比模式小窗口使用局部结果滚动，保留表格两行和图表真实高度，不压成细线。
-        if compact:
+        if compact or portrait:
             self.result_scroll.grid()
-            height = max(height, self.app.px(410))
+            height = max(height, self.app.px(580 if portrait else 410))
         else:
             self.result_scroll.grid_remove()
             self.result_canvas.yview_moveto(0)
@@ -361,6 +368,9 @@ class ModelPanel:
             widget.configure(state=result_state)
         self.figure_combo.configure(state="readonly" if self.result and not busy else "disabled")
         self.format_combo.configure(state="readonly" if self.result and not busy else "disabled")
+        profile_ready = (self.result is not None and self.result.task == "聚类" and self.result.algorithm == "K-Means"
+                         and self.task_var.get() == "聚类" and not busy)
+        self.profile_button.configure(state="normal" if profile_ready else "disabled")
 
     def _select_all(self):
         # 监督学习的目标字段不能参与自身预测；全选仅覆盖有效特征。
@@ -415,6 +425,36 @@ class ModelPanel:
         self.figure_combo.configure(values=[])
         self.figure_var.set("")
         self.note_var.set("数据已更新，请重新运行模型。" if self.app.session.current is not None else "尚未导入数据")
+
+    def generate_cluster_profile(self):
+        result = self.result
+        if self.app.busy: return
+        if result is None or result.task != "聚类":
+            raise ValueError("请先完成 K-Means 聚类。")
+        # 后台只读取无 Tk 引用的数据快照；不重训，不引用可能已变更的当前 DataFrame。
+        snapshot = replace(result, predictions=result.predictions.copy(deep=True), feature_names=list(result.feature_names),
+                           model=None, figures={}, notes=list(result.notes))
+        def success(pair):
+            profile, figure = pair
+            if self.result is not result:
+                figure.clear()
+                return
+            old = result.figures.get("群体画像雷达图")
+            if old is self.figure: self._clear_figure()
+            if old is not None: old.clear()
+            result.figures["群体画像雷达图"] = figure
+            # 使用独立附加快照，原模型、预测、指标与另两张聚类图不变。
+            result.cluster_profile = profile
+            previous_notes = getattr(result, "cluster_profile_notes", [])
+            result.notes = [note for note in result.notes if note not in previous_notes] + profile.notes
+            result.cluster_profile_notes = list(profile.notes)
+            self.figure_combo.configure(values=list(result.figures))
+            self.figure_var.set("群体画像雷达图")
+            self._show_figure()
+            self.note_var.set("群体画像已生成；"+"；".join(profile.notes))
+            self.sync()
+        self.app.run_job("生成聚类群体画像", lambda: trainer.generate_cluster_profile(snapshot), success,
+                         on_error=lambda exc: self.note_var.set("画像未生成："+str(exc)))
 
     def _show_result(self, result):
         self._clear_figure()
@@ -486,6 +526,12 @@ class ModelPanel:
         self._resize_results()
         self.app._apply_native_theme(self.chart_frame)
         self.canvas.draw_idle()
+        if name == "群体画像雷达图":
+            # 等布局与画布尺寸落定后定位到画像，避免初次预览截断底部标签。
+            # 只执行 idle 布局，不重入任务事件循环；指标仍可向上滚动查看。
+            self.result_content.update_idletasks()
+            self.result_canvas.configure(scrollregion=self.result_canvas.bbox("all"))
+            self.result_canvas.yview_moveto(1)
 
     def _save_dialog(self, title, filetypes, default):
         return filedialog.asksaveasfilename(parent=self.app.root, title=title, defaultextension=default,

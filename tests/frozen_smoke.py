@@ -131,6 +131,49 @@ def run(report: Path) -> int:
             export_predictions(model, out / f"predictions-{i}.xlsx")
             assert model.figures
         result["checks"].append("five algorithms / metrics / predictions / XLSX")
+        # 0.6.0：通过真实按钮后台生成画像，复用原图表导出与报告接口。
+        import numpy as np
+        from src.core.model_trainer import export_figures
+        from src.core.report_exporter import ReportExporter
+        from docx import Document
+        from PIL import ImageGrab
+        panel = app.model_panel
+        app.tabs.select(app.model_tab)
+        root.geometry(f"{app.px(1440)}x{app.px(900)}")
+        panel.task_var.set("聚类")
+        cluster = models[-1]
+        original_predictions = cluster.predictions.copy(deep=True)
+        original_metrics = cluster.metrics.copy(deep=True)
+        panel._show_result(cluster)
+        panel.profile_button.invoke()
+        deadline = time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:
+            root.update(); time.sleep(.01)
+        assert not app.busy and panel.figure_var.get() == "群体画像雷达图"
+        profile = cluster.cluster_profile
+        assert profile.means.shape == (3, 4) and int(profile.counts.sum()) == 150
+        assert np.isfinite(profile.normalized.to_numpy()).all()
+        assert profile.normalized.ge(0).all().all() and profile.normalized.le(1).all().all()
+        assert len(panel.figure.axes[0].lines) == 3 and len(cluster.figures) == 3
+        assert cluster.predictions.equals(original_predictions) and cluster.metrics.equals(original_metrics)
+        for line in panel.figure.axes[0].lines:
+            assert line.get_ydata()[0] == line.get_ydata()[-1]
+        for ext in ("png", "jpg", "svg"):
+            paths = export_figures(cluster, out / ("cluster-profile-"+ext), ext)
+            assert len(paths) == 3 and all(path.stat().st_size > 1000 for path in paths)
+        profile.means.to_csv(out / "cluster-means.csv", encoding="utf-8-sig")
+        profile.normalized.to_csv(out / "cluster-normalized.csv", encoding="utf-8-sig")
+        radar_path = out / "cluster-profile-png" / "群体画像雷达图.png"
+        radar_report = ReportExporter(app.session, chart_paths=[radar_path], model_result=cluster)
+        assert len(Document(radar_report.export(out / "cluster-profile.docx")).inline_shapes) == 1
+        assert "K-Means" in radar_report.export(out / "cluster-profile.md").read_text(encoding="utf-8")
+        root.update()
+        ImageGrab.grab(window=root.winfo_id()).save(out / "cluster-profile-ui.png")
+        result["cluster_profile"] = {"clusters": 3, "numeric_features": list(profile.means),
+                                     "counts": profile.counts.tolist(), "image": str(radar_path),
+                                     "normalization": "raw cluster means, then per-feature Min-Max"}
+        result["checks"].append("cluster profile / async Tk button / means-before-MinMax / three closed radar lines / PNG-JPG-SVG-DOCX-MD")
+        panel.task_var.set("分类")
         # 0.4.0 批量对比复用同一划分与原导出接口；更新检查通过本地模拟清单验收。
         from src.core.model_trainer import train_models
         from unittest.mock import patch

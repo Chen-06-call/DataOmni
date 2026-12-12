@@ -97,13 +97,8 @@ def generate_extended(frame, kind, x, y, *, size, hue, features, aggregation, pa
         scaled = (data[selected]-lo)/(hi-lo).replace(0, 1)
         scaled = scaled.assign(_group=data[hue].to_numpy() if hue else "整体")
         means = scaled.groupby("_group", sort=False)[selected].mean()
-        angles = np.linspace(0, 2*np.pi, len(selected), endpoint=False)
-        closed = np.r_[angles, angles[0]]
-        for (label, row), c in zip(means.iterrows(), cs(len(means))):
-            values = np.r_[row.to_numpy(), row.iloc[0]]
-            ax.plot(closed, values, label=str(label), color=c)
-            ax.fill(closed, values, alpha=.12, color=c)
-        ax.set_xticks(angles, selected); ax.set_ylim(0, 1); ax.legend(loc="upper right", bbox_to_anchor=(1.25, 1.12))
+        from src.core.chart_generator import draw_radar_profiles
+        draw_radar_profiles(ax, means, palette=palette, colors=colors)
         note.append("逐字段 min–max 后按组取均值；常数字段记为 0")
     elif kind in {"pie", "donut", "treemap", "bar", "barh", "grouped_bar", "stacked_bar"}:
         if top_n < 2:

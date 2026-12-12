@@ -105,6 +105,48 @@ def _font():
     return next((f for f in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "DejaVu Sans") if f in installed), "DejaVu Sans")
 
 
+def draw_radar_profiles(ax, normalized, *, palette="tab10", colors=None, labels=None, figure_legend=False):
+    """共享雷达绘图组件：只绘制已归一化矩阵，统计顺序由调用方明确决定。"""
+    if not isinstance(normalized, pd.DataFrame) or not 3 <= len(normalized.columns) <= 16:
+        raise ValueError("雷达图需要 3–16 个数值特征，请重新选择字段。")
+    values = normalized.to_numpy(dtype=float)
+    if normalized.empty or not np.isfinite(values).all() or (values < 0).any() or (values > 1).any():
+        raise ValueError("雷达图需要有限且位于 0–1 的归一化数值。")
+    angles = np.linspace(0, 2*np.pi, len(normalized.columns), endpoint=False)
+    closed = np.r_[angles, angles[0]]
+    labels = list(map(str, normalized.index)) if labels is None else list(labels)
+    if len(labels) != len(normalized): raise ValueError("群体标签数量与画像行数不一致。")
+    for row, label, shade in zip(values, labels, _colors(palette, len(normalized), colors)):
+        points = np.r_[row, row[0]]
+        ax.plot(closed, points, label=label, color=shade, linewidth=1.8)
+        ax.fill(closed, points, alpha=.12, color=shade)
+    ax.set_xticks(angles, list(map(str, normalized.columns)))
+    ax.set_ylim(0, 1)
+    if figure_legend:
+        handles, names = ax.get_legend_handles_labels()
+        ax.figure.legend(handles, names, loc="outside upper center", ncol=min(3, len(names)),
+                         fontsize=8, title="群体与簇标签")
+    else:
+        ax.legend(loc="upper right", bbox_to_anchor=(1.25, 1.12))
+    return ax
+
+
+def generate_cluster_radar(profile, *, palette="tab10", colors=None, title=None):
+    """复用雷达组件绘制簇均值画像；均值/归一化口径与普通样本雷达图不同。"""
+    with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+        figure = Figure(figsize=(8.5, 5.4), dpi=100, layout="constrained")
+        axis = figure.add_subplot(111, projection="polar")
+        labels = [f"群体 {i+1}（簇 {label}）\nn={int(profile.counts.loc[label])}"
+                  for i, label in enumerate(profile.normalized.index)]
+        draw_radar_profiles(axis, profile.normalized, palette=palette, colors=colors, labels=labels, figure_legend=True)
+        axis.set_yticks([0, .5, 1])
+        axis.set_title(title or "聚类群体画像（簇均值 Min-Max）", fontsize=11, pad=22)
+        figure.supxlabel("先求簇均值 → 逐特征跨簇 Min-Max\n常量=0；缺失/非有限值不计", fontsize=8)
+        figure.dataomni_cluster_means = profile.means.copy(deep=True)
+        figure.dataomni_cluster_normalized = profile.normalized.copy(deep=True)
+        return figure
+
+
 def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
                    *, title: str | None = None, xlabel: str | None = None,
                    ylabel: str | None = None, palette: str = "Blues",
