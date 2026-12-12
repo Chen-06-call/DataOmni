@@ -30,7 +30,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 import src.core.data_cleaner as cleaner
-from src.core.chart_generator import CHART_TYPES, generate_chart, save_chart
+from src.core.chart_generator import CHART_TYPES, generate_chart, generate_wordcloud, save_chart
+from src.core.text_analysis import text_columns
 from src.core.data_session import DataSession
 from src.core.file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
@@ -72,6 +73,7 @@ class DataOmniApp:
         self.results = queue.Queue()
         self.controls = []
         self.canvas = self.figure = self.toolbar = None
+        self.text_analysis = None
         self.txt_window = None
         self._chart_preview_after = None
         self.update_monitor = None
@@ -560,7 +562,31 @@ class DataOmniApp:
         viz_page = self._scroll_page(self.viz_tab)
         self._section(viz_page, "统计可视化")
         self.kind_var, self.x_var, self.y_var = tk.StringVar(value="直方图"), tk.StringVar(), tk.StringVar()
-        stack(self._combo(viz_page, self.kind_var, list(CHART_TYPES), rule="data"), pady=8)
+        self.kind_combo = FieldPicker(viz_page, self, self.kind_var)
+        self.kind_combo.configure(values=list(CHART_TYPES))
+        self.controls.append((self.kind_combo, "data", "readonly"))
+        stack(self.kind_combo, pady=8)
+        self.text_var, self.max_words_var, self.word_background_var = tk.StringVar(), tk.StringVar(value="200"), tk.StringVar(value="white")
+        self.word_options = ttk.Frame(viz_page)
+        stack(self.word_options, pady=(2, 6))
+        stack(ttk.Label(self.word_options, text="文本字段（object / string）", style="Muted.TLabel"))
+        self.text_combo = FieldPicker(self.word_options, self, self.text_var)
+        self.controls.append((self.text_combo, "wordcloud", "readonly"))
+        stack(self.text_combo, pady=(3, 6))
+        stack(ttk.Label(self.word_options, text="最大词数（1–1000）", style="Muted.TLabel"))
+        self.max_words_spin = ttk.Spinbox(self.word_options, from_=1, to=1000, increment=20, textvariable=self.max_words_var, width=10)
+        self.controls.append((self.max_words_spin, "wordcloud", "normal")); stack(self.max_words_spin, pady=(3, 6))
+        stack(ttk.Label(self.word_options, text="词云背景颜色", style="Muted.TLabel"))
+        row = ttk.Frame(self.word_options); stack(row)
+        entry = ttk.Entry(row, textvariable=self.word_background_var, width=12)
+        self.controls.append((entry, "wordcloud", "normal")); inline(entry, stretch=True)
+        button = self._button(row, "选择…", self.choose_word_background, rule="wordcloud")
+        inline(button, padx=(6, 0))
+        self.word_note_var = tk.StringVar(value="分词、过滤标点/常用停用词；保留重复文本的真实词频。")
+        stack(ttk.Label(self.word_options, textvariable=self.word_note_var, style="Muted.TLabel", wraplength=px(280)), pady=(6, 2))
+        stack(self._button(self.word_options, "导出词频 CSV / Excel", self.export_word_frequencies, rule="text_result"), pady=(4, 2))
+        for variable in (self.text_var, self.max_words_var, self.word_background_var):
+            variable.trace_add("write", lambda *_: self._schedule_chart_preview())
         self.x_field_label = stack(ttk.Label(viz_page, text="X / 分类字段", style="Muted.TLabel"))
         self.x_combo = FieldPicker(viz_page, self, self.x_var)
         self.controls.append((self.x_combo, "chart_x", "readonly"))
@@ -613,17 +639,20 @@ class DataOmniApp:
         stack(ttk.Label(viz_page, textvariable=self.color_note_var, style="Muted.TLabel", wraplength=px(280)), pady=(4, 0))
         for variable in (self.color_var, self.custom_colors_var, self.chart_palette_var):
             variable.trace_add("write", self._chart_colors_changed)
-        stack(self._button(viz_page, "生成图表", self.draw_chart, rule="data", primary=True), pady=8)
+        self.draw_button = self._button(viz_page, "生成图表", self.draw_chart, rule="chart_draw", primary=True)
+        stack(self.draw_button, pady=8)
         stack(self._button(viz_page, "保存图表图片", self.save_figure, rule="figure"))
         stack(self._button(viz_page, "复制图表到剪贴板", self.copy_chart, rule="figure"), pady=(6, 0))
         stack(ttk.Label(viz_page, text="图表样式（修改后自动预览）", style="Section.TLabel"), pady=(14, 4))
         self.chart_title_var = tk.StringVar()
         self.chart_xlabel_var = tk.StringVar()
         self.chart_ylabel_var = tk.StringVar()
+        self.axis_style_widgets = []
         for label, variable in (("标题", self.chart_title_var), ("X 轴名称", self.chart_xlabel_var), ("Y 轴名称", self.chart_ylabel_var)):
-            stack(ttk.Label(viz_page, text=label, style="Muted.TLabel"), pady=(4, 0))
+            label_widget = stack(ttk.Label(viz_page, text=label, style="Muted.TLabel"), pady=(4, 0))
             entry = ttk.Entry(viz_page, textvariable=variable)
             stack(entry, pady=(2, 0))
+            if variable is not self.chart_title_var: self.axis_style_widgets.extend((label_widget, entry))
             self.controls.append((entry, "data", "normal"))
             variable.trace_add("write", lambda *_: self._schedule_chart_preview())
         dpi_row = ttk.Frame(viz_page)
@@ -637,6 +666,7 @@ class DataOmniApp:
         # 所有表单行建完再隐藏动态行，避免 stack 复用被 grid_remove 排除的最后一行。
         self.bubble_options.grid_remove()
         self.multi_options.grid_remove()
+        self.word_options.grid_remove()
 
         self.right = right = ttk.Frame(body, padding=(px(20), 0, 0, 0))
         right.grid(row=0, column=1, sticky="nsew")
@@ -669,11 +699,16 @@ class DataOmniApp:
         self.schema_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
         self.chart_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
         self.log_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
+        self.text_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
         for panel, text in ((self.preview_data_tab, "前 10 行"), (self.schema_tab, "字段与缺失"),
-                            (self.chart_tab, "图表预览"), (self.log_tab, "操作记录")):
+                            (self.chart_tab, "图表预览"), (self.text_tab, "词频分析"), (self.log_tab, "操作记录")):
             self.preview_tabs.add(panel, text=text)
         self.data_tree = self._tree(self.preview_data_tab)
         self.schema_tree = self._tree(self.schema_tab)
+        ttk.Label(self.text_tab, text="词频预览前 100 项；完整词频可在可视化页导出。", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        text_holder = ttk.Frame(self.text_tab); text_holder.grid(row=1, column=0, sticky="nsew")
+        self.text_tab.columnconfigure(0, weight=1); self.text_tab.rowconfigure(1, weight=1)
+        self.frequency_tree = self._tree(text_holder)
         self.data_tree.bind("<Double-1>", self._header_double_click, add=True)
         self.chart_tab.columnconfigure(0, weight=1)
         self.chart_tab.rowconfigure(0, weight=1)
@@ -799,7 +834,10 @@ class DataOmniApp:
         data = self.session.current is not None
         rules = {"always": True, "data": data, "undo": self.session.previous is not None,
                  "figure": self.figure is not None, "custom": data and self.missing_var.get() == "自定义填充",
-                 "chart_x": data and CHART_TYPES[self.kind_var.get()] not in MULTI_KINDS,
+                 "chart_x": data and CHART_TYPES[self.kind_var.get()] not in MULTI_KINDS | {"wordcloud"},
+                 "wordcloud": data and CHART_TYPES[self.kind_var.get()] == "wordcloud" and bool(text_columns(self.session.current)),
+                 "text_result": self.text_analysis is not None,
+                 "chart_draw": data and (CHART_TYPES[self.kind_var.get()] != "wordcloud" or bool(text_columns(self.session.current))),
                  "chart_y": data and CHART_TYPES[self.kind_var.get()] in Y_KINDS,
                  "hue": data and CHART_TYPES[self.kind_var.get()] in HUE_KINDS,
                  "aggregate": data and CHART_TYPES[self.kind_var.get()] in OPTIONAL_Y | {"line", "area", "step", "stem"},
@@ -895,6 +933,8 @@ class DataOmniApp:
             self.toolbar.destroy()
             self.canvas.get_tk_widget().destroy()
         self.canvas = self.figure = self.toolbar = None
+        self.text_analysis = None
+        if hasattr(self, "frequency_tree"): self._fill_tree(self.frequency_tree, pd.DataFrame(columns=["词语", "词频"]))
         self.chart_empty.grid(row=0, column=0, sticky="nsew")
 
     def refresh(self):
@@ -1090,8 +1130,18 @@ class DataOmniApp:
             frame = self.session.current
             columns = list(frame.columns) if frame is not None else []
             multi = kind in MULTI_KINDS
+            words = kind == "wordcloud"
+            available = text_columns(frame)
+            self.kind_combo.set_reasons({"词云图 (Word Cloud)": "当前数据没有 object/string 文本列，词云暂不可用"} if not available else {}, choose=False)
+            self.word_options.grid() if words else self.word_options.grid_remove()
+            self.text_combo.configure(values=columns)
+            self.text_combo.set_reasons({c: "词云只支持 object/string 文本字段" for c in columns if c not in available})
+            if words:
+                self.word_note_var.set("中文分词、过滤标点和停用词；后台生成。词频可在右侧查看/导出。" if available else "当前没有文本字段；请导入包含 object/string 列的数据。")
+            for widget in self.axis_style_widgets:
+                widget.grid_remove() if words else widget.grid()
             for widget in (self.x_field_label, self.x_combo):
-                widget.grid_remove() if multi else widget.grid()
+                widget.grid_remove() if multi or words else widget.grid()
             for widget in (self.y_field_label, self.y_combo):
                 widget.grid() if kind in Y_KINDS else widget.grid_remove()
             self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar"} else "X / 数值字段")
@@ -1136,7 +1186,7 @@ class DataOmniApp:
         if not mapping:
             self.status_var.set("没有需要变更的表头；未知字段保留原名")
             return
-        for variable in (self.x_var, self.y_var, self.size_var, self.hue_var):
+        for variable in (self.x_var, self.y_var, self.size_var, self.hue_var, self.text_var):
             variable.set(mapping.get(variable.get(), variable.get()))
         self.model_panel.target_var.set(mapping.get(target, target))
         self.refresh()
@@ -1190,9 +1240,32 @@ class DataOmniApp:
         self._apply_native_theme(win)
         entry.focus_set()
 
+    def choose_word_background(self):
+        _rgb, color = colorchooser.askcolor(self.word_background_var.get(), parent=self.root, title="选择词云背景颜色")
+        if color: self.word_background_var.set(color)
+
+    def export_word_frequencies(self):
+        if self.text_analysis is None: raise ValueError("请先生成词云。")
+        path = filedialog.asksaveasfilename(parent=self.root, title="导出完整词频", defaultextension=".csv", filetypes=[("CSV", "*.csv"), ("Excel", "*.xlsx")])
+        if path:
+            data = self.text_analysis.table()
+            self.run_job("导出词频", lambda: export_data(data, path), lambda out: self.status_var.set("词频已导出："+str(out)))
+
     def _render_chart(self, *, select_tab=False):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
+        if CHART_TYPES[self.kind_var.get()] == "wordcloud":
+            if self.text_var.get() not in text_columns(self.session.current): raise ValueError("请先选择有效的文本字段。")
+            try: maximum = int(self.max_words_var.get())
+            except ValueError as exc: raise ValueError("最大词数应为 1–1000 的整数。") from exc
+            series = self.session.current[self.text_var.get()].copy(deep=True)
+            params = dict(max_words=maximum, background_color=self.word_background_var.get(),
+                          title=self.chart_title_var.get().strip() or None, palette=self.chart_palette_var.get(),
+                          color=self.color_var.get().strip() or None,
+                          colors=[v.strip() for v in self.custom_colors_var.get().split(",") if v.strip()] or None)
+            self.run_job("中文分词与词云生成", lambda: generate_wordcloud(series, **params),
+                         lambda fig: self._present_chart(fig, select_tab=select_tab))
+            return
         figure = generate_chart(
             self.session.current, self.kind_var.get(), self.x_var.get(),
             (self.y_var.get() or None) if CHART_TYPES[self.kind_var.get()] in Y_KINDS else None,
@@ -1204,9 +1277,16 @@ class DataOmniApp:
             size=self.size_var.get() if self.kind_var.get() == "气泡图" else None,
             hue=(self.hue_var.get() or None) if CHART_TYPES[self.kind_var.get()] in HUE_KINDS else None,
             features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
+        self._present_chart(figure, select_tab=select_tab)
+
+    def _present_chart(self, figure, *, select_tab=False):
         self._discard_chart()
         self.chart_empty.grid_remove()
         self.figure = figure
+        self.text_analysis = getattr(figure, "dataomni_text_analysis", None)
+        if self.text_analysis is not None:
+            self._fill_tree(self.frequency_tree, self.text_analysis.table().head(100))
+            self.word_note_var.set(f"有效文本 {self.text_analysis.valid_rows} 行；不同词语 {len(self.text_analysis.frequencies)} 个。右侧「词频分析」可查看。")
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_tab)
         self.toolbar = chart_toolbar(self.canvas, self.chart_tab, self)
         self.toolbar.grid(row=1, column=0, sticky="ew")
@@ -1235,7 +1315,8 @@ class DataOmniApp:
             return
         try:
             self._render_chart()
-            self.status_var.set("图表预览已按当前样式更新")
+            if not self.busy:
+                self.status_var.set("图表预览已按当前样式更新")
         except Exception as exc:
             self.status_var.set("图表预览未更新：" + str(exc))
 
@@ -1319,7 +1400,7 @@ class DataOmniApp:
         if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
-        for picker in (self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
+        for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
         self.settings_frame.dispose()
         # 窗口创建后立即退出时，尚未执行的表单绑定也必须在解释器销毁前取消。

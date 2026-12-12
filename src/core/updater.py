@@ -1,18 +1,24 @@
-"""仅使用标准库的更新提示；网络线程不访问 Tk，不下载或执行安装包。"""
+"""Releases API 更新提示；读取系统代理、限次重试，网络线程不访问 Tk。"""
 from __future__ import annotations
 
 import json
 import queue
 import re
 import threading
+import fnmatch
+import sys
+import time
+import warnings
 from dataclasses import dataclass
 from urllib.parse import urlsplit
-from urllib.request import Request, urlopen
+import requests
+from urllib3.exceptions import InsecureRequestWarning
 
 from src.version import __version__
 
-UPDATE_URL = "https://raw.githubusercontent.com/Chen-06-call/DataOmni/main/release/update.json"
+UPDATE_URL = "https://api.github.com/repos/Chen-06-call/DataOmni/releases/latest"
 MAX_MANIFEST_BYTES = 64 * 1024
+MAX_API_BYTES = 1024 * 1024
 
 
 def version_tuple(value: str) -> tuple[int, int, int]:
@@ -58,21 +64,112 @@ class UpdateCheckResult:
     status: str
     info: UpdateInfo | None = None
     error: str = ""
+    attempts: int = 1
+    tls_unverified: bool = False
 
 
-def check_update_status(local_version: str = __version__, *, timeout: float = 5) -> UpdateCheckResult:
+def windows_proxies(url=UPDATE_URL):
+    """显式读取当前用户 HTTP/HTTPS 静态代理，缺省时让 requests 继续使用环境设置。
+
+    只读注册表，不改变用户配置；PAC 需要脚本执行，不在此冒充已解析支持。
+    """
+    if sys.platform != "win32": return {}
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Internet Settings") as key:
+            if not int(winreg.QueryValueEx(key, "ProxyEnable")[0]): return {}
+            server = winreg.QueryValueEx(key, "ProxyServer")[0]
+            try: bypass = winreg.QueryValueEx(key, "ProxyOverride")[0]
+            except OSError: bypass = ""
+        if not isinstance(server, str): return {}
+        host = urlsplit(url).hostname or ""
+        for pattern in str(bypass).split(";"):
+            pattern = pattern.strip().casefold()
+            if pattern and ((pattern == "<local>" and "." not in host) or fnmatch.fnmatchcase(host.casefold(), pattern)):
+                return {}
+        parts = dict(item.strip().split("=", 1) for item in server.split(";") if "=" in item)
+        proxies = {}
+        for protocol in ("http", "https"):
+            value = parts.get(protocol) if parts else server.strip()
+            if not value: continue
+            value = value.strip()
+            value = value if "://" in value else "http://"+value
+            parsed = urlsplit(value)
+            if parsed.scheme not in {"http", "https"} or not parsed.hostname or not parsed.port:
+                continue
+            proxies[protocol] = value
+        return proxies
+    except (OSError, ValueError, TypeError):
+        return {}
+
+
+def parse_release(payload: bytes) -> UpdateInfo:
+    """提取 tag/body/安装资产；不接受草稿、预发布、外部下载域或缺失资产。"""
+    if len(payload) > MAX_API_BYTES: raise ValueError("Release 响应过大。")
+    data = json.loads(payload.decode("utf-8-sig"))
+    if not isinstance(data, dict) or data.get("draft") or data.get("prerelease"):
+        raise ValueError("没有可用的正式 Release。")
+    tag = data.get("tag_name", "")
+    if not isinstance(tag, str): raise ValueError("Release 缺少有效版本号。")
+    version = tag[1:] if tag.startswith(("v", "V")) else tag
+    version_tuple(version)
+    assets = data.get("assets")
+    if not isinstance(assets, list): raise ValueError("Release 缺少安装资产。")
+    download = None
+    for name in ("DataOmni-Setup.exe", "DataOmni.exe"):
+        found = [item for item in assets if isinstance(item, dict) and item.get("name") == name]
+        if len(found) == 1:
+            download = found[0].get("browser_download_url")
+            break
+    if not download: raise ValueError("Release 未提供 DataOmni 安装包或主程序。")
+    notes = data.get("body") or "暂无更新说明。"
+    published = data.get("published_at") or ""
+    if not isinstance(notes, str) or not isinstance(published, str): raise ValueError("Release 说明或时间无效。")
+    # 复用原更新清单校验，保持下载目标为本项目 HTTPS Release。
+    return parse_manifest(json.dumps({"version": version, "release_notes": notes[:12000],
+                                     "download_url": download, "update_time": published[:10]}, ensure_ascii=False).encode())
+
+
+def check_update_status(local_version: str = __version__, *, timeout: float = 5, retries: int = 2) -> UpdateCheckResult:
     """精确返回 update_available/latest/error；远端旧版另记 remote_older，避免假称同版。"""
+    attempt, verify = 0, True
     try:
         local = version_tuple(local_version)
-        request = Request(UPDATE_URL, headers={"User-Agent": f"DataOmni/{local_version}",
-                                               "Accept": "application/json"})
-        with urlopen(request, timeout=timeout) as response:
-            info = parse_manifest(response.read(MAX_MANIFEST_BYTES + 1))
-        remote = version_tuple(info.version)
-        status = "update_available" if remote > local else "latest" if remote == local else "remote_older"
-        return UpdateCheckResult(status, info)
+        if timeout <= 0 or not 0 <= retries <= 2: raise ValueError("更新超时或重试次数无效。")
+        proxies = windows_proxies()
+        headers = {"User-Agent": f"DataOmni/{local_version}", "Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"}
+        with requests.Session() as session:
+            session.trust_env = True
+            for attempt in range(1, retries+2):
+                try:
+                    # 优先验证 TLS；仅在证书验证失败后按用户要求回退 verify=False，限制在本次检查内。
+                    with warnings.catch_warnings():
+                        if not verify: warnings.simplefilter("ignore", InsecureRequestWarning)
+                        with session.get(UPDATE_URL, headers=headers, proxies=proxies, timeout=(min(3, timeout), timeout),
+                                         verify=verify, stream=True, allow_redirects=False) as response:
+                            response.raise_for_status()
+                            if response.status_code != 200: raise ValueError("更新接口未返回正式 Release。")
+                            chunks, length = [], 0
+                            for chunk in response.iter_content(16384):
+                                length += len(chunk)
+                                if length > MAX_API_BYTES: raise ValueError("Release 响应过大。")
+                                chunks.append(chunk)
+                            info = parse_release(b"".join(chunks))
+                    remote = version_tuple(info.version)
+                    status = "update_available" if remote > local else "latest" if remote == local else "remote_older"
+                    return UpdateCheckResult(status, info, attempts=attempt, tls_unverified=not verify)
+                except requests.exceptions.SSLError:
+                    if attempt > retries: raise
+                    verify = False
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+                    if attempt > retries: raise
+                except requests.exceptions.HTTPError as exc:
+                    if attempt > retries or exc.response is None or exc.response.status_code not in {429, 500, 502, 503, 504}:
+                        raise
+                time.sleep(.15*attempt)
     except Exception as exc:
-        return UpdateCheckResult("error", error=str(exc))
+        # 不把代理认证信息或任意远端文本写入界面/日志。
+        return UpdateCheckResult("error", error=type(exc).__name__, attempts=attempt, tls_unverified=not verify)
 
 
 def check_for_update(local_version: str = __version__, *, timeout: float = 5) -> UpdateInfo | None:

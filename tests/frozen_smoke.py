@@ -96,7 +96,7 @@ def run(report: Path) -> int:
         extended_data = advanced.assign(score=[1., 3., 2., 5., 4., 6.])
         old_kinds = {"pie", "bar", "hist", "box", "scatter", "violin", "bubble"}
         for label, kind in CHART_TYPES.items():
-            if kind in old_kinds: continue
+            if kind in old_kinds | {"wordcloud"}: continue
             figure = generate_chart(extended_data, kind, "category" if kind in CATEGORY_X else "age",
                                     "income" if kind in Y_KINDS else None,
                                     features=["age", "income", "score"],
@@ -134,7 +134,7 @@ def run(report: Path) -> int:
         # 0.4.0 批量对比复用同一划分与原导出接口；更新检查通过本地模拟清单验收。
         from src.core.model_trainer import train_models
         from unittest.mock import patch
-        from io import BytesIO
+        from tests.update_fixtures import release_response
         from src.core import updater
         from src.version import RELEASE_NOTES, DOWNLOAD_URL, RELEASE_DATE
         comparison = train_models(data, target, features, ["逻辑回归", "随机森林分类"], "分类")
@@ -151,13 +151,13 @@ def run(report: Path) -> int:
             save_chart(fig, out / f"{name}.svg")
         app.open_settings()
         payload = json.dumps({"version": __version__, "release_notes": RELEASE_NOTES, "download_url": DOWNLOAD_URL, "update_time": RELEASE_DATE}).encode()
-        with patch("src.core.updater.urlopen", return_value=BytesIO(payload)):
+        with patch("src.core.updater.requests.Session.get", return_value=release_response(payload)):
             app.settings_frame.check_updates()
             deadline = time.monotonic()+10
             while app.settings_frame.checking and time.monotonic() < deadline:
                 root.update(); time.sleep(.01)
         assert app.settings_frame.update_message.get() == f"当前已是最新版本 (v{__version__})"
-        with patch("src.core.updater.urlopen", side_effect=TimeoutError("offline smoke")):
+        with patch("src.core.updater.requests.Session.get", side_effect=TimeoutError("offline smoke")):
             assert updater.check_update_status().status == "error"
         app.settings_frame.back()
         app.model_panel.mode_var.set("单模型训练")
@@ -211,6 +211,40 @@ def run(report: Path) -> int:
         assert "逻辑回归" in report_md.read_text(encoding="utf-8")
         assert list(out.glob("analysis-report_assets_*/chart_01.png"))
         result["checks"].append("report DOCX template / embedded PNG / model metrics / Markdown relative assets")
+        # 0.5.0 隔离冻结词云：仅使用包内字体和 jieba 词典，不依赖系统中文字体/Python。
+        from src.paths import WORDCLOUD_FONT
+        import jieba
+        # 使用本次自检的独立缓存，避免本机已有 jieba.cache 掩盖漏打词典资源。
+        cache_dir = out / "jieba-cache"
+        cache_dir.mkdir(exist_ok=True)
+        jieba.dt.tmp_dir = str(cache_dir)
+        jieba.dt.cache_file = "frozen-only.cache"
+        assert (Path(jieba.__file__).parent / "dict.txt").is_file()
+        assert WORDCLOUD_FONT.is_file()
+        if getattr(sys, "frozen", False):
+            assert Path(sys._MEIPASS) in WORDCLOUD_FONT.parents
+        text_data = read_file(EXAMPLES_DIR / "text_reviews.csv")
+        app._loaded(text_data, "内置中文教学文本")
+        app.kind_var.set("词云图 (Word Cloud)")
+        app.text_var.set("评价文本")
+        app.max_words_var.set("80")
+        app.chart_palette_var.set("viridis")
+        app.draw_chart()
+        deadline = time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:
+            root.update(); time.sleep(.01)
+        assert not app.busy and app.text_analysis is not None
+        assert (cache_dir / "frozen-only.cache").is_file()
+        assert any(any("\u4e00" <= c <= "\u9fff" for c in word) for word in app.text_analysis.frequencies)
+        assert app.frequency_tree.get_children()
+        save_chart(app.figure, out / "frozen-wordcloud.png")
+        save_chart(app.figure, out / "frozen-wordcloud.svg")
+        export_data(app.text_analysis.table(), out / "frozen-frequencies.csv")
+        word_report = ReportExporter(app.session, chart_paths=[out / "frozen-wordcloud.png"]).export(out / "wordcloud-report.docx")
+        assert len(Document(word_report).inline_shapes)==1
+        result["checks"].append("Chinese wordcloud / bundled Noto glyphs + jieba dictionary / async UI / frequencies / PNG-SVG-DOCX")
+        result["wordcloud"] = {"font": str(WORDCLOUD_FONT), "unique_words": len(app.text_analysis.frequencies),
+                               "image": str(out / "frozen-wordcloud.png"), "system_fonts_required": False}
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

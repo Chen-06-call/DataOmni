@@ -20,34 +20,31 @@ from src.core.report_exporter import ReportExporter
 from src.ui.main_gui import DataOmniApp
 from src.version import __version__
 from build import manifest
+from tests.update_fixtures import release_response
 
 
 def response(version=None, payload=None):
     data = dict(manifest(), version=version or __version__)
-    result = Mock()
-    result.__enter__ = Mock(return_value=result)
-    result.__exit__ = Mock(return_value=False)
-    result.read.return_value = payload if payload is not None else json.dumps(data).encode()
-    return result
+    return release_response(payload if payload is not None else json.dumps(data).encode())
 
 
 class UpdateStatusTests(unittest.TestCase):
     def test_new_same_older_and_timeout(self):
         for remote, status in (("0.4.1", "update_available"), ("0.4.0", "latest"), ("0.3.0", "remote_older")):
-            with self.subTest(remote=remote), patch("src.core.updater.urlopen", return_value=response(remote)) as check:
+            with self.subTest(remote=remote), patch("src.core.updater.requests.Session.get", return_value=response(remote)) as check:
                 result = updater.check_update_status("0.4.0", timeout=2)
                 self.assertEqual(result.status, status)
                 self.assertEqual(result.info.version, remote)
-                self.assertEqual(check.call_args.kwargs["timeout"], 2)
+                self.assertEqual(check.call_args.kwargs["timeout"], (2, 2))
 
     def test_error_is_distinct_from_latest(self):
         for error in (TimeoutError("offline"), OSError("DNS failure")):
-            with patch("src.core.updater.urlopen", side_effect=error):
+            with patch("src.core.updater.requests.Session.get", side_effect=error):
                 result = updater.check_update_status()
                 self.assertEqual(result.status, "error")
                 self.assertIsNone(result.info)
                 self.assertTrue(result.error)
-        with patch("src.core.updater.urlopen", return_value=response(payload=b"bad JSON")):
+        with patch("src.core.updater.requests.Session.get", return_value=response(payload=b"bad JSON")):
             self.assertEqual(updater.check_update_status().status, "error")
 
 
@@ -155,11 +152,11 @@ class ComparisonGuiTests(unittest.TestCase):
     def test_precise_settings_latest_error_and_newer(self):
         self.app.open_settings(); settings = self.app.settings_frame
         for remote, text in ((__version__, f"当前已是最新版本 (v{__version__})"), ("0.0.0", "高于远端"), ("9.0.0", "发现新版本")):
-            with patch("src.core.updater.urlopen", return_value=response(remote)):
+            with patch("src.core.updater.requests.Session.get", return_value=response(remote)):
                 settings.check_button.invoke(); self.wait(lambda: settings.checking)
             self.assertIn(text, settings.update_message.get())
             self.assertEqual(settings.download_button.winfo_ismapped(), remote == "9.0.0")
-        with patch("src.core.updater.urlopen", side_effect=TimeoutError()):
+        with patch("src.core.updater.requests.Session.get", side_effect=TimeoutError()):
             settings.check_button.invoke(); self.wait(lambda: settings.checking)
         self.assertEqual(settings.update_message.get(), "检查更新失败，请检查网络连接")
         self.assertFalse(settings.download_button.winfo_ismapped())

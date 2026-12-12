@@ -15,7 +15,7 @@ CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线
                "折线图": "line", "面积图": "area", "环形图": "donut",
                "相关性热力图": "heatmap", "散点矩阵图": "pairplot", "雷达图": "radar", "树状图": "treemap",
                "密度图": "kde", "累积分布图": "ecdf", "抖动散点图": "strip", "蜂群图": "swarm",
-               "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem"}
+               "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud"}
 
 
 def _colors(palette, count, custom=None):
@@ -110,10 +110,15 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
                    ylabel: str | None = None, palette: str = "Blues",
                    top_n: int = 15, color: str | None = None, colors=None,
                    size: str | None = None, hue: str | None = None,
-                   features=None, aggregation=None) -> Figure:
+                   features=None, aggregation=None, max_words=200, background_color="white") -> Figure:
     kind = CHART_TYPES.get(kind, kind)
     if kind not in CHART_TYPES.values():
         raise ValueError("不支持的图表类型。")
+    if kind == "wordcloud":
+        from src.core.text_analysis import text_columns
+        if x not in text_columns(frame): raise ValueError("词云需要 object/string 文本字段。")
+        return generate_wordcloud(frame[x], max_words=max_words, background_color=background_color,
+                                  title=title, palette=palette, color=color, colors=colors)
     from src.core.extended_charts import EXTENDED_KINDS, generate_extended
     if kind in EXTENDED_KINDS or (kind in {"pie", "bar"} and ((y and aggregation is not None) or hue)) or (kind in {"scatter", "box", "hist"} and hue):
         if frame.empty:
@@ -191,6 +196,41 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
         if ylabel and kind not in {"pie", "scatter"}:
             ax.set_ylabel(ylabel)
         return fig
+
+
+def generate_wordcloud(series, *, max_words=200, background_color="white", font_path=None,
+                       title=None, palette="viridis", color=None, colors=None, stopwords=None) -> Figure:
+    """用打包字体生成真实中文词云，频率快照附在 Figure 上供预览和导出。"""
+    from wordcloud import WordCloud
+    from matplotlib.colors import to_hex
+    from matplotlib.font_manager import FontProperties
+    from src.paths import WORDCLOUD_FONT
+    from src.core.text_analysis import analyze_text
+    if isinstance(max_words, bool) or not isinstance(max_words, (int, np.integer)) or not 1 <= max_words <= 1000:
+        raise ValueError("最大词数应为 1–1000 的整数。")
+    try:
+        background = to_hex(to_rgba(background_color))
+        shades = [to_hex(to_rgba(color))] if color else [to_hex(value) for value in _colors(palette, 12, colors)]
+    except (ValueError, TypeError) as exc:
+        raise ValueError("背景颜色或词云配色无效，请使用颜色名或 #RRGGBB。") from exc
+    font_path = Path(font_path) if font_path is not None else WORDCLOUD_FONT
+    if not font_path.is_file(): raise ValueError("中文词云字体缺失，请检查 assets/fonts 或重新安装程序。")
+    analysis = analyze_text(series, stopwords=stopwords)
+    def choose_color(*_args, **kwargs):
+        return shades[kwargs["random_state"].randrange(len(shades))]
+    cloud = WordCloud(font_path=str(font_path), width=1400, height=700, max_words=int(max_words),
+                      background_color=background, color_func=choose_color, random_state=42,
+                      collocations=False, prefer_horizontal=.9).generate_from_frequencies(analysis.frequencies)
+    figure = Figure(figsize=(10, 5.6), dpi=100, layout="constrained")
+    axis = figure.add_subplot(111)
+    axis.imshow(cloud.to_array(), interpolation="bilinear")
+    axis.axis("off")
+    axis.set_title(title or "中文词云与文本分析", loc="left", fontproperties=FontProperties(fname=str(font_path)), pad=12)
+    figure.supxlabel(f"有效文本 {analysis.valid_rows}/{analysis.input_rows} 行 · 不同词语 {len(analysis.frequencies)} 个 · 显示最多 {max_words} 词",
+                     fontproperties=FontProperties(fname=str(font_path)), fontsize=9)
+    figure.dataomni_text_analysis = analysis
+    figure.dataomni_wordcloud_words = dict(cloud.words_)
+    return figure
 
 
 def save_chart(figure: Figure, path: str | Path, dpi: int = 180) -> Path:

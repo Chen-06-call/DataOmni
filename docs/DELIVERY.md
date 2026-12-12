@@ -1,4 +1,4 @@
-当前正式版交付报告：[DataOmni 0.4.0 多模型对比与精准更新](RELEASE_DELIVERY_0.4.0.md)。历史发布记录：[0.1.0](RELEASE_DELIVERY_0.1.0.md)、[0.0.0](RELEASE_DELIVERY_0.0.0.md)。以下保留第三阶段历史记录；其“无正式版本/不打包”描述仅适用于当时阶段。
+当前正式版交付报告：[DataOmni 0.5.0 中文词云与更新网络改造](RELEASE_DELIVERY_0.5.0.md)。历史发布记录：[0.1.0](RELEASE_DELIVERY_0.1.0.md)、[0.0.0](RELEASE_DELIVERY_0.0.0.md)。以下保留第三阶段历史记录；其“无正式版本/不打包”描述仅适用于当时阶段。
 
 # 智数全析 DataOmni 第三阶段交付报告
 
