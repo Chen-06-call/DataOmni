@@ -6,6 +6,7 @@ import io
 import os
 import tempfile
 import warnings
+from collections import Counter
 from pathlib import Path
 
 import chardet
@@ -132,3 +133,117 @@ def summarize_data(frame: pd.DataFrame) -> pd.DataFrame:
                          "缺失数": frame.isna().sum().to_numpy(),
                          "缺失率": frame.isna().mean().fillna(0).to_numpy(),
                          "唯一值": frame.nunique().to_numpy()})
+
+
+def _batch_paths(file_paths):
+    """批量输入单独校验，不改变原单文件读取契约。"""
+    if isinstance(file_paths, (str, Path)):
+        raise ValueError("批量导入需要至少两个文件的路径列表。")
+    try:
+        paths = [Path(path).resolve() for path in file_paths]
+    except (TypeError, ValueError) as exc:
+        raise ValueError("请提供有效的文件路径列表。") from exc
+    if len(paths) < 2: raise ValueError("请至少选择两个 CSV/Excel 文件。")
+    if len(set(paths)) != len(paths): raise ValueError("文件重复选择，请移除重复项，避免重复导入。")
+    for path in paths:
+        if path.suffix.lower() not in {".csv", ".xlsx", ".xls"}:
+            raise ValueError(f"「{path.name}」格式不支持；批量导入仅支持 CSV、XLSX、XLS。")
+    return paths
+
+
+def _read_batch_files(file_paths):
+    paths = _batch_paths(file_paths)
+    frames = []
+    for path in paths:
+        try:
+            frame = read_file(path)
+            if not frame.columns.is_unique or not len(frame.columns):
+                raise ValueError("字段名重复或没有可读字段")
+            if any(not isinstance(c, str) for c in frame.columns):
+                raise ValueError("字段名称必须为文本")
+            frames.append(frame)
+        except Exception as exc:
+            raise ValueError(f"读取「{path.name}」失败：{exc}。未导入部分结果。") from exc
+    return paths, frames
+
+
+def inspect_batch_files(file_paths):
+    """配置前后台检查文件；确认时重读并再次校验，避免使用已经变化的文件。"""
+    paths, frames = _read_batch_files(file_paths)
+    common = [c for c in frames[0] if all(c in df for df in frames[1:])]
+    return {"paths": [str(p) for p in paths], "common_columns": common,
+            "default_key": frames[0].columns[0] if frames[0].columns[0] in common else None,
+            "files": [{"name": p.name, "rows": len(df), "columns": len(df.columns)} for p, df in zip(paths, frames)],
+            "headers_aligned": all(list(df.columns) == list(frames[0].columns) for df in frames[1:])}
+
+
+def batch_import_and_merge(file_paths, merge_type, how='outer', *, on=None, use_index=False):
+    """返回完整 DataFrame，报告保存在 attrs['batch_import_report']。
+
+    concat 始终按字段全集追加。merge 默认第一列共有键，on 可指定单/多键；
+    use_index=True 明确选择按各文件的读取行序拼接，不猜测业务关联。
+    Excel 读取首张工作表，与 read_file 默认行为一致，不覆盖源文件。
+    """
+    if not isinstance(merge_type, str) or merge_type not in {"concat", "merge"}: raise ValueError("合并方式仅支持 concat 或 merge。")
+    if not isinstance(how, str) or how not in {"outer", "inner", "left", "right"}: raise ValueError("连接方式仅支持 outer、inner、left 或 right。")
+    if not isinstance(use_index, bool): raise ValueError("use_index 必须为布尔值。")
+    paths, frames = _read_batch_files(file_paths)
+    notes, keys, sources = [], [], []
+    if merge_type == "concat":
+        if on is not None or use_index: raise ValueError("纵向追加不使用关联键或索引选项。")
+        if any(list(df.columns) != list(frames[0].columns) for df in frames[1:]):
+            notes.append("检测到表头不一致，已自动对齐并填充空值")
+        # 不接受调用方 how 导致的字段交集丢失；纵向追加固定字段全集。
+        merged = pd.concat(frames, ignore_index=True, join="outer", sort=False)
+        mode = "纵向追加"
+    else:
+        if use_index and on is not None: raise ValueError("按索引拼接不能同时指定关联键。")
+        if not use_index:
+            if on is not None and not isinstance(on, (str, list, tuple)):
+                raise ValueError("关联键需要字段名称或字段名称列表。")
+            keys = [on] if isinstance(on, str) else list(on) if on is not None else [frames[0].columns[0]]
+            if not keys or any(not isinstance(k, str) for k in keys) or len(set(keys)) != len(keys):
+                raise ValueError("请选择有效且不重复的关联键。")
+            if any(any(k not in df for k in keys) for df in frames):
+                raise ValueError("找不到所有文件共有的关联键；请选择共有列，或改用按索引（行位置）拼接。")
+            if any(df[keys].isna().any().any() for df in frames):
+                raise ValueError("关联键含缺失值，已停止以避免空键互相匹配；请先填充键，或使用按索引拼接。")
+        counts = Counter(c for df in frames for c in df if c not in keys)
+        reserved = {c for df in frames for c in df}; used = set(keys)
+        renamed = []
+        for number, (path, df) in enumerate(zip(paths, frames), 1):
+            mapping = {}
+            for c in df:
+                if c in keys: continue
+                output = c
+                if counts[c] > 1:
+                    output = f"{c}__文件{number}"
+                    while output in reserved or output in used: output += "_"
+                used.add(output); mapping[c] = output
+                sources.append({"output": output, "file": path.name, "input": c, "file_number": number})
+            renamed.append(df.rename(columns=mapping).reset_index(drop=True))
+        merged = renamed[0]
+        for df in renamed[1:]:
+            try:
+                if use_index:
+                    merged = pd.merge(merged, df, left_index=True, right_index=True, how=how, sort=False)
+                else:
+                    # 防止重复键两侧展开成笛卡尔积，用户必须先处理业务键再重试。
+                    if merged.duplicated(keys).any() and df.duplicated(keys).any():
+                        raise ValueError("关联键两侧均重复，可能造成多对多行数膨胀；请先去重/选择复合键，或使用按索引拼接。")
+                    merged = pd.merge(merged, df, on=keys, how=how, sort=False)
+            except (TypeError, ValueError) as exc:
+                raise ValueError(f"横向连接失败：{exc}。请检查键类型/唯一性，或选择按索引（行位置）拼接。") from exc
+        merged = merged.reset_index(drop=True)
+        mode = "按行位置横向拼接" if use_index else "按关联键横向连接"
+        if use_index: notes.append("按各文件读取行序拼接；不保证不同行对应同一业务对象")
+        if any(value > 1 for value in counts.values()): notes.append("非键同名列已加 __文件N 后缀，原列值完整保留")
+        if how != "outer": notes.append(f"当前 {how} 连接可能仅保留部分记录；需保留全部键/行时请选择 outer 外连接")
+    summary = f"成功合并 {len(paths)} 个文件，共 {len(merged):,} 行 × {len(merged.columns)} 列（{mode}）"
+    report = {"summary": summary, "file_count": len(paths), "input_rows": [len(df) for df in frames],
+              "rows": len(merged), "columns": len(merged.columns), "merge_type": merge_type,
+              "how": "outer" if merge_type == "concat" else how, "keys": keys, "use_index": use_index,
+              "warnings": notes, "files": [str(p) for p in paths], "column_sources": sources,
+              "excel_sheet": "首张工作表"}
+    merged.attrs["batch_import_report"] = report
+    return merged

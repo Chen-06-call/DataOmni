@@ -326,7 +326,7 @@ def run(report: Path) -> int:
         result["checks"].append("missingno bundled matrix / PNG-JPG-SVG-DOCX / recommendations / atomic adopt / single undo")
         result["missing_diagnosis"] = {"missingno": missingno.__version__, "rows": len(missing_data),
                                        "source_missing": int(missing_data.isna().sum().sum()), "after_adopt_missing": 0}
-        update_info = UpdateInfo("0.9.0", "离线启动通知测试", DOWNLOAD_URL, RELEASE_DATE)
+        update_info = UpdateInfo("0.10.0", "离线启动通知测试", DOWNLOAD_URL, RELEASE_DATE)
         app.preferences.update(auto_check_updates=True, notify_updates=True)
         with patch("src.core.updater.check_for_update", return_value=update_info) as check:
             started = time.monotonic()
@@ -360,8 +360,67 @@ def run(report: Path) -> int:
         result["checks"].append("2-second single startup check / offline new-version popup / saved notification off / fresh-app badge only")
         result["startup_notifications"] = {"delay_ms": 2000, "one_check_each_start": True,
                                             "popup_when_enabled": True, "popup_when_disabled": False,
-                                            "fixture_version": "0.9.0", "network_used": False}
+                                            "fixture_version": "0.10.0", "network_used": False}
         app.settings_frame.back()
+        # 0.9.0：从真实 CSV/XLSX 通过批量按钮/配置窗口走完三种合并。
+        from src.core.file_converter import batch_import_and_merge
+        batch_a = out / "batch-a.csv"
+        batch_b = out / "batch-b.xlsx"
+        a_data = pd.DataFrame({"编号": range(1, 9), "名称": [f"记录{i}" for i in range(1, 9)], "数量": range(10, 18)})
+        b_data = pd.DataFrame({"编号": range(9, 17), "名称": [f"记录{i}" for i in range(9, 17)], "金额": range(20, 28)})
+        export_data(a_data, batch_a); export_data(b_data, batch_b)
+        def batch_dialog():
+            with patch("src.ui.main_gui.filedialog.askopenfilenames", return_value=(str(batch_a), str(batch_b))):
+                app.batch_import_button.invoke()
+                deadline = time.monotonic()+20
+                while app.busy and time.monotonic()<deadline:
+                    root.update();time.sleep(.01)
+            assert not app.busy and app.batch_dialog is not None
+            dialog = app.batch_dialog
+            dialog.replace_confirm.set(True);dialog.sync()
+            return dialog
+        root.geometry(f"{app.px(1440)}x{app.px(900)}")
+        app.left_notebook.select(app.import_tab)
+        dialog = batch_dialog()
+        root.update()
+        ImageGrab.grab(window=dialog.win.winfo_id()).save(out / "batch-config.png")
+        dialog.confirm_button.invoke()
+        deadline = time.monotonic()+20
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert app.session.current.shape == (16, 4) and app.batch_dialog is None
+        assert app.session.current["编号"].tolist() == list(range(1, 17))
+        assert len(app.data_tree.get_children()) == 10
+        assert "16 行 × 4 列" in app.status_var.get() and "表头不一致" in app.status_var.get()
+        export_data(app.session.current, out / "batch-concat.xlsx")
+        export_operation_log(app.session.operation_records, out / "batch-operations.csv")
+        root.update()
+        ImageGrab.grab(window=root.winfo_id()).save(out / "batch-concat-ui.png")
+        # 唯一键有匹配及两侧未匹配，outer 必须保留 1..12 的键及全部原数值。
+        export_data(b_data.assign(编号=range(5, 13)), batch_b)
+        batch_bytes = [path.read_bytes() for path in (batch_a, batch_b)]
+        dialog = batch_dialog();dialog.mode.set("横向连接（左右拼）")
+        dialog.key.set("编号");dialog.confirm_button.invoke()
+        deadline = time.monotonic()+20
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        merged = app.session.current
+        assert merged.shape == (12, 5) and merged["编号"].tolist() == list(range(1, 13))
+        assert merged.loc[4, "数量"] == 14 and merged.loc[4, "金额"] == 20
+        assert merged.loc[0, "名称__文件1"] == "记录1" and merged.loc[11, "名称__文件2"] == "记录16"
+        export_data(merged, out / "batch-key.csv")
+        root.update()
+        ImageGrab.grab(window=root.winfo_id()).save(out / "batch-key-ui.png")
+        indexed = batch_import_and_merge([batch_a, batch_b], "merge", use_index=True)
+        assert indexed.shape == (8, 6)
+        assert indexed["编号__文件1"].tolist() == list(range(1, 9))
+        assert indexed["编号__文件2"].tolist() == list(range(5, 13))
+        assert [path.read_bytes() for path in (batch_a, batch_b)] == batch_bytes
+        batch_report = ReportExporter(app.session, model_result=None).export(out / "batch-report.md")
+        assert "批量导入与合并" in batch_report.read_text(encoding="utf-8")
+        result["checks"].append("batch CSV-XLSX / real config + async button / 16x4 concat + missing alignment / 12x5 key outer / positional join / operation log + report")
+        result["batch_import"] = {"concat_shape": [16,4], "key_shape": [12,5], "index_shape": [8,6],
+                                  "full_key_range_preserved": True, "files_unmodified": True}
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
