@@ -43,6 +43,15 @@ THEMES = {
 
 DEFAULT_THEME = "ibm_light"
 
+# 独立表面层级保留 canvas/surface 的旧含义，避免图表和隔行色随布局改造漂移。
+for _key, _levels in {
+    "ibm_light": ("#e9edf4", "#dde5f1", "#d2deef", "#cbd8eb", "#aabbd1"),
+    "ibm_dark": ("#0b1019", "#1e2b40", "#18263b", "#30435d", "#526781"),
+    "warm_light": ("#ece5d8", "#e5dbc9", "#ddd0b9", "#e1d2b9", "#bca98c"),
+    "warm_dark": ("#15120e", "#3a3024", "#32291f", "#4c3c2a", "#736047"),
+}.items():
+    THEMES[_key].update(zip(("workspace", "toolbar", "status", "table_header", "panel_border"), _levels))
+
 
 def preference_path() -> Path:
     """返回当前用户配置目录中的主题偏好路径。"""
@@ -59,19 +68,47 @@ def load_theme(path: str | Path | None = None) -> str:
         value = json.loads(target.read_text(encoding="utf-8")).get("theme")
     except (OSError, ValueError, AttributeError):
         return DEFAULT_THEME
-    return value if value in THEMES else DEFAULT_THEME
+    return value if isinstance(value, str) and value in THEMES else DEFAULT_THEME
 
 
-def save_theme(theme: str, path: str | Path | None = None) -> Path:
+def load_preferences(path=None):
+    """旧配置缺字段时默认开启；坏类型不把字符串 false 当作真值。"""
+    target = Path(path) if path is not None else preference_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, dict): data = {}
+    except (OSError, ValueError):
+        data = {}
+    return {"theme": data.get("theme") if isinstance(data.get("theme"), str) and data.get("theme") in THEMES else DEFAULT_THEME,
+            **{key: data.get(key) if isinstance(data.get(key), bool) else True
+               for key in ("auto_check_updates", "notify_updates")}}
+
+
+def save_preferences(theme, *, auto_check_updates=True, notify_updates=True, path=None):
+    """原子合并配置，保留未知字段；旧主题保存接口不会重置更新开关。"""
+    if theme not in THEMES: raise ValueError(f"未知主题：{theme}")
+    if not all(isinstance(v, bool) for v in (auto_check_updates, notify_updates)):
+        raise ValueError("更新开关必须是布尔值。")
+    target = Path(path) if path is not None else preference_path()
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+        if not isinstance(data, dict): data = {}
+    except (OSError, ValueError): data = {}
+    data.update(theme=theme, auto_check_updates=auto_check_updates, notify_updates=notify_updates)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.with_suffix(target.suffix + ".tmp")
+    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    temporary.replace(target)
+    return target
+
+
+def save_theme(theme: str, path: str | Path | None = None, *, auto_check_updates=None, notify_updates=None) -> Path:
     """原子保存主题设置，避免中断时留下半份配置。"""
     if theme not in THEMES:
         raise ValueError(f"未知主题：{theme}")
-    target = Path(path) if path is not None else preference_path()
-    target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = target.with_suffix(target.suffix + ".tmp")
-    temporary.write_text(json.dumps({"theme": theme}, ensure_ascii=False, indent=2), encoding="utf-8")
-    temporary.replace(target)
-    return target
+    preferences = load_preferences(path)
+    return save_preferences(theme, auto_check_updates=preferences["auto_check_updates"] if auto_check_updates is None else auto_check_updates,
+                            notify_updates=preferences["notify_updates"] if notify_updates is None else notify_updates, path=path)
 def style_data_tables(style, colors, font, px):
     """表头分割、边框和横向留白统一使用主题 token，四主题即时同步。"""
     style.configure("Treeview", background=colors["canvas"], fieldbackground=colors["canvas"],
@@ -80,7 +117,7 @@ def style_data_tables(style, colors, font, px):
                     padding=(0, 0))
     style.layout("Treeview", [("Treeview.field", {"sticky": "nswe", "border": "1", "children": [
         ("Treeview.padding", {"sticky": "nswe", "children": [("Treeview.treearea", {"sticky": "nswe"})]})]})])
-    style.configure("Treeview.Heading", font=(font, -px(13), "bold"), background=colors["surface"],
+    style.configure("Treeview.Heading", font=(font, -px(13), "bold"), background=colors["table_header"],
                     foreground=colors["ink"], padding=(px(14), px(9)), borderwidth=1, relief="raised",
                     bordercolor=colors["border"], lightcolor=colors["border"], darkcolor=colors["border"])
     style.map("Treeview.Heading", background=[("active", colors["surface_alt"])])

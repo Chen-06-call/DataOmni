@@ -134,6 +134,7 @@ def main():
          "--add-data", f"{ROOT / 'assets'};assets",
          "--collect-data", "docx", "--collect-data", "jieba", "--collect-data", "wordcloud",
          "--collect-data", "certifi",
+         "--hidden-import", "missingno",
          "--hidden-import", "openpyxl",
          "--hidden-import", "xlrd", "--hidden-import", "sklearn.utils._cython_blas",
          "--hidden-import", "matplotlib.backends.backend_svg",

@@ -6,6 +6,61 @@ import pandas as pd
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 
+def recommend_missing(frame: pd.DataFrame) -> pd.DataFrame:
+    """全量按列诊断，不改输入；启发式建议不推断缺失机制或保证统计无偏。"""
+    if not isinstance(frame, pd.DataFrame) or frame.empty or not frame.columns.is_unique:
+        raise ValueError("请先导入非空且字段名唯一的数据。")
+    rows = []
+    names = {"none": "无需处理", "drop_column": "删除列", "mean": "均值填充",
+             "median": "中位数填充", "mode": "众数填充", "manual": "人工处理"}
+    for name in frame:
+        series = frame[name]
+        count = int(series.isna().sum()); ratio = count / len(frame)
+        strategy, reason, skew, fill = "none", "没有缺失值", None, None
+        if ratio > .6:
+            strategy, reason = "drop_column", "缺失率严格大于 60%；采纳会删除该列，可撤销"
+        elif count:
+            if is_numeric_dtype(series) and not is_bool_dtype(series):
+                complex_values = pd.api.types.is_complex_dtype(series)
+                values = series.dropna().to_numpy(dtype=complex if complex_values else float)
+                if complex_values or not np.isfinite(values).all():
+                    strategy, reason = "manual", "含非有限/复数值，先人工修正，避免自动改变有效值"
+                else:
+                    skew = float(series.skew()) if series.count() >= 3 else None
+                    if skew is not None and not np.isfinite(skew): skew = None
+                    # 样本不足无法可靠估偏时保守用中位数；阈值口径明确写入推荐依据。
+                    strategy = "median" if skew is None or abs(skew) > 1 else "mean"
+                    fill = float(series.median() if strategy == "median" else series.mean())
+                    reason = ("有效样本不足 3，保守使用中位数" if series.count()<3 else "偏度不可可靠计算，保守使用中位数") if skew is None else f"偏度 {skew:.3f}；|偏度| {'>' if abs(skew)>1 else '≤'} 1"
+                    if not np.isfinite(fill):
+                        strategy, fill, reason = "manual", None, "统计量溢出，请先人工检查极端数值"
+            elif isinstance(series.dtype, pd.DatetimeTZDtype) or pd.api.types.is_datetime64_any_dtype(series):
+                strategy, reason = "manual", "日期填充依赖业务时间规则，请人工处理"
+            else:
+                modes = series.mode(dropna=True)
+                if modes.empty:
+                    strategy, reason = "manual", "没有可用众数"
+                else:
+                    strategy, fill = "mode", modes.iloc[0]
+                    reason = "文本/类别/布尔使用众数；并列众数取 Pandas 返回的首项"
+        rows.append({"字段": name, "类型": str(series.dtype), "缺失数": count, "缺失率": ratio,
+                     "偏度": skew, "推荐操作": names[strategy], "填充值": fill, "依据": reason, "策略": strategy})
+    return pd.DataFrame(rows)
+
+
+def apply_missing_recommendations(frame: pd.DataFrame) -> pd.DataFrame:
+    """重新计算建议并在副本一次完成；任何失败均不修改输入或提交部分结果。"""
+    plan = recommend_missing(frame)
+    drops = plan.loc[plan["策略"] == "drop_column", "字段"].tolist()
+    if len(drops) == len(frame.columns):
+        raise ValueError("全部字段都将被删除；请先手动保留或填充至少一个字段。")
+    result = frame.drop(columns=drops).copy(deep=True)
+    for row in plan.to_dict("records"):
+        if row["策略"] in {"mean", "median", "mode"}:
+            result = handle_missing(result, row["策略"], [row["字段"]])
+    return result
+
+
 def _columns(frame, columns):
     selected = list(frame.columns if columns is None else columns)
     if not selected:

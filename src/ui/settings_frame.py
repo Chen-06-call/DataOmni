@@ -19,6 +19,8 @@ class SettingsFrame(ttk.Frame):
         self.app = app
         self.previous = app.theme_key
         self.selected = tk.StringVar(value=self.previous)
+        self.auto_check = tk.BooleanVar(value=app.preferences["auto_check_updates"])
+        self.notify_updates = tk.BooleanVar(value=app.preferences["notify_updates"])
         self.message = tk.StringVar(value="选择主题可即时预览；保存后下次启动继续使用。")
         self.update_message = tk.StringVar(value="启动时自动检查；也可以在此手动检查新版本。")
         self.dictionary_message = tk.StringVar(value="进入设置时检查本地词典。")
@@ -71,7 +73,13 @@ class SettingsFrame(ttk.Frame):
             strip.create_rectangle(px(52), px(40), px(120), px(46), fill=palette["surface_alt"], outline="")
         ttk.Label(general, textvariable=self.message, style="Muted.TLabel", wraplength=px(430), justify="left").grid(
             row=4, column=0, columnspan=2, sticky="nw", pady=(px(8), 0))
-        general.rowconfigure(5, weight=1)
+        self.auto_check_button = ttk.Checkbutton(general, text="启动时自动检查更新", variable=self.auto_check)
+        self.auto_check_button.grid(row=5, column=0, columnspan=2, sticky="w", pady=(px(12), 0))
+        self.notify_button = ttk.Checkbutton(general, text="发现新版本时弹窗提醒", variable=self.notify_updates)
+        self.notify_button.grid(row=6, column=0, columnspan=2, sticky="w", pady=px(4))
+        ttk.Label(general, text="保存后生效；关闭弹窗仍可在设置或底部通知中查看新版。\n启动检查仅一次，手动检查始终可用。", style="Muted.TLabel",
+                  wraplength=px(430)).grid(row=7, column=0, columnspan=2, sticky="w")
+        general.rowconfigure(8, weight=1)
 
         about = ttk.LabelFrame(body, text="关于", padding=px(20))
         about.grid(row=0, column=1, sticky="new")
@@ -113,6 +121,8 @@ class SettingsFrame(ttk.Frame):
     def enter(self):
         self.previous = self.app.theme_key
         self.selected.set(self.previous)
+        self.auto_check.set(self.app.preferences["auto_check_updates"])
+        self.notify_updates.set(self.app.preferences["notify_updates"])
         self.message.set("选择主题可即时预览；未保存直接返回将恢复原主题。")
         try:
             dictionary = load_dictionary()
@@ -135,14 +145,15 @@ class SettingsFrame(ttk.Frame):
 
     def save(self):
         try:
-            save_theme(self.selected.get())
+            save_theme(self.selected.get(), auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get())
         except Exception as exc:
             self.message.set("保存失败：" + str(exc))
             self.app.error(exc)
             return
         self.app.set_theme(self.selected.get())
         self.previous = self.selected.get()
-        self.app.status_var.set("界面主题已保存")
+        self.app.preferences.update(theme=self.previous, auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get())
+        self.app.status_var.set("主题与更新设置已保存")
         self.app.show_workbench()
 
     def check_updates(self):

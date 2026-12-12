@@ -181,15 +181,17 @@ def check_for_update(local_version: str = __version__, *, timeout: float = 5) ->
 class UpdateMonitor:
     """延迟启动一次检查，在主线程轮询结果；关闭窗口后丢弃网络结果。"""
 
-    def __init__(self, root, on_update, *, checker=check_for_update):
-        self.root, self.on_update, self.checker = root, on_update, checker
+    def __init__(self, root, on_update, *, checker=None):
+        self.root, self.on_update, self.checker = root, on_update, checker or check_for_update
         self.results = queue.Queue()
         self.closed = False
         self.after_id = None
+        self.started = False
 
     def start(self):
-        if self.after_id is None and not self.closed:
-            self.after_id = self.root.after(1500, self._launch)
+        if not self.started and not self.closed:
+            self.started = True
+            self.after_id = self.root.after(2000, self._launch)
 
     def _launch(self):
         if self.closed:

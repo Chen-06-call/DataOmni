@@ -37,10 +37,11 @@ from src.core.file_converter import (detect_encoding, excel_sheets, export_data,
                             read_text, summarize_data)
 from src.ui.model_gui import ModelPanel
 from src.core.optimization_support import copy_figure_to_clipboard, compare_quality, export_operation_log, records_frame
-from src.ui.ui_theme import DEFAULT_THEME, THEMES, load_theme
+from src.ui.ui_theme import DEFAULT_THEME, THEMES, load_theme, load_preferences
 from src.version import __version__
 from src.ui.settings_frame import SettingsFrame
 from src.ui.help_frame import HelpFrame
+from src.ui.missing_gui import MissingPanel
 from src.core.report_exporter import ReportExporter, ReportChart
 
 from src.paths import PROJECT_ROOT as ROOT, ASSETS_DIR, EXAMPLES_DIR
@@ -77,6 +78,9 @@ class DataOmniApp:
         self.txt_window = None
         self._chart_preview_after = None
         self.update_monitor = None
+        self.update_notice = None
+        self.available_update = None
+        self.preferences = load_preferences()
         self.theme_key = load_theme()
         self.colors = THEMES.get(self.theme_key, THEMES[DEFAULT_THEME])
         self.root.title(f"智数全析 DataOmni {__version__} | 数据分析工作台")
@@ -117,13 +121,18 @@ class DataOmniApp:
         s = ttk.Style(self.root)
         s.theme_use("clam")
         s.configure(".", font=(self.font, -px(14)), background=c["canvas"], foreground=c["ink"])
-        for name, bg in (("TFrame", c["canvas"]), ("Surface.TFrame", c["surface"]), ("Status.TFrame", c["surface"])):
+        for name, bg in (("TFrame", c["canvas"]), ("Surface.TFrame", c["surface"]),
+                         ("Workspace.TFrame", c["workspace"]), ("Toolbar.TFrame", c["toolbar"]), ("Status.TFrame", c["status"])):
             s.configure(name, background=bg, relief="flat", borderwidth=0)
         s.configure("TLabel", background=c["canvas"], foreground=c["ink"])
         s.configure("Muted.TLabel", foreground=c["muted"], font=(self.font, -px(12)))
         s.configure("Title.TLabel", font=(self.font, -px(22), "bold"))
         s.configure("Section.TLabel", font=(self.font, -px(15), "bold"))
-        s.configure("Status.TLabel", background=c["surface"], foreground=c["muted"], font=(self.font, -px(12)), padding=(px(12), px(7)))
+        for name, size, bold in (("Toolbar.TLabel", 12, False), ("ToolbarTitle.TLabel", 22, True)):
+            s.configure(name, background=c["toolbar"], foreground=c["ink"], font=(self.font, -px(size), *(('bold',) if bold else ())))
+        s.configure("Status.TLabel", background=c["status"], foreground=c["muted"], font=(self.font, -px(12)), padding=(px(12), px(7)))
+        s.configure("Update.TButton", foreground=c["error"], background=c["status"])
+        s.map("Update.TButton", foreground=[("!disabled", c["error"])])
         for name in ("TButton", "Secondary.TButton", "Primary.TButton", "Danger.TButton", "Icon.TButton"):
             s.configure(name, padding=(px(12), px(9)), borderwidth=0, relief="flat",
                         background=c["surface"], foreground=c["ink"], focusthickness=1, focuscolor=c["brand"])
@@ -152,8 +161,8 @@ class DataOmniApp:
         for style in ("TCheckbutton", "TRadiobutton"):
             s.map(style, foreground=[("disabled", c["subtle"]), ("!disabled", c["ink"])],
                   background=[("active", c["surface"]), ("!active", c["canvas"])])
-        s.configure("TNotebook", background=c["canvas"], borderwidth=0, bordercolor=c["canvas"],
-                    lightcolor=c["canvas"], darkcolor=c["canvas"], tabmargins=(0, 0, 0, px(8)))
+        s.configure("TNotebook", background=c["workspace"], borderwidth=1, bordercolor=c["panel_border"],
+                    lightcolor=c["panel_border"], darkcolor=c["panel_border"], tabmargins=(0, 0, 0, px(8)))
         s.configure("TNotebook.Tab", padding=(px(12), px(10)), background=c["canvas"], foreground=c["muted"],
                     borderwidth=0, bordercolor=c["canvas"], lightcolor=c["canvas"], darkcolor=c["canvas"],
                     expand=(0, 0, 0, 0))
@@ -240,6 +249,7 @@ class DataOmniApp:
         if hasattr(self, "help_frame"):
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
+        if hasattr(self, "missing_panel"): self.missing_panel.apply_theme()
         self._refresh_icons()
 
     def _theme_figure(self, figure):
@@ -327,7 +337,7 @@ class DataOmniApp:
 
     def start_update_check(self):
         from src.core.updater import UpdateMonitor
-        if self.update_monitor is None:
+        if self.update_monitor is None and self.preferences["auto_check_updates"]:
             self.update_monitor = UpdateMonitor(self.root, self._offer_update)
             self.update_monitor.start()
 
@@ -335,14 +345,26 @@ class DataOmniApp:
         """在 Tk 主线程显示非模态提示，只有点击下载才打开浏览器。"""
         if self.closed:
             return
+        self.available_update = info
+        self.settings_frame.active_update = info
+        self.settings_frame.update_message.set(f"发现新版本 v{info.version}\n{info.release_notes[:240]}")
+        self.settings_frame.download_button.grid()
+        self.update_badge.configure(text=f"● 新版本 v{info.version}")
+        self.update_badge.grid()
+        if not self.preferences["notify_updates"]:
+            return
+        if self.update_notice is not None and self.update_notice.winfo_exists():
+            return
         win = tk.Toplevel(self.root)
+        self.update_notice = win
         win.title("发现新版本")
         win.transient(self.root)
-        panel = ttk.Frame(win, padding=24)
+        panel = ttk.Frame(win, padding=self.px(24))
         panel.pack(fill="both", expand=True)
-        ttk.Label(panel, text=f"DataOmni {info.version} 已可用", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(panel, text=f"发现新版本 v{info.version}", style="Title.TLabel").pack(anchor="w")
         ttk.Label(panel, text=f"当前版本 {__version__}  ·  {info.update_time}", style="Muted.TLabel").pack(anchor="w", pady=8)
-        ttk.Label(panel, text=info.release_notes[:4000], wraplength=460, justify="left").pack(anchor="w", pady=8)
+        ttk.Label(panel, text="是否前往下载？您可以稍后继续当前分析。", style="Muted.TLabel").pack(anchor="w", pady=8)
+        ttk.Label(panel, text=info.release_notes[:1000], wraplength=self.px(460), justify="left").pack(anchor="w", pady=8)
         def download():
             import webbrowser
             try:
@@ -355,6 +377,9 @@ class DataOmniApp:
         ttk.Button(buttons, text="稍后再说", command=win.destroy).pack(side="right")
         ttk.Button(buttons, text="前往下载新版本", command=download, style="Primary.TButton").pack(side="right", padx=8)
         self._apply_native_theme(win)
+        win.resizable(False, False)
+        win.update_idletasks()
+        win.geometry(f"+{max(0, self.root.winfo_rootx()+(self.root.winfo_width()-win.winfo_reqwidth())//2)}+{max(0, self.root.winfo_rooty()+self.px(180))}")
 
     def _button(self, parent, text, command, *, rule="always", primary=False, kind="secondary"):
         style = "Primary.TButton" if primary else {"danger": "Danger.TButton", "secondary": "Secondary.TButton"}.get(kind, "TButton")
@@ -430,15 +455,16 @@ class DataOmniApp:
         px = self.px
         self.workbench_frame.columnconfigure(0, weight=1)
         self.workbench_frame.rowconfigure(3, weight=1)
-        header = ttk.Frame(self.workbench_frame, padding=tuple(px(v) for v in (24, 16, 24, 16)))
+        self.workbench_frame.configure(style="Workspace.TFrame")
+        header = self.header = ttk.Frame(self.workbench_frame, style="Toolbar.TFrame", padding=tuple(px(v) for v in (24, 16, 24, 16)))
         header.grid(row=0, column=0, sticky="ew")
         header.columnconfigure(1, weight=1)
         from PIL import Image, ImageTk
         self.brand_image = ImageTk.PhotoImage(Image.open(ASSETS_DIR / "DataOmni.png").resize((px(34), px(34))), master=self.root)
-        ttk.Label(header, image=self.brand_image).grid(row=0, column=0, rowspan=2, padx=(0, px(12)))
-        ttk.Label(header, text="智数全析", style="Title.TLabel").grid(row=0, column=1, sticky="w")
-        ttk.Label(header, text="DataOmni · 数据分析工作台", style="Muted.TLabel").grid(row=1, column=1, sticky="w")
-        tools = ttk.Frame(header)
+        ttk.Label(header, image=self.brand_image, style="Toolbar.TLabel").grid(row=0, column=0, rowspan=2, padx=(0, px(12)))
+        ttk.Label(header, text="智数全析", style="ToolbarTitle.TLabel").grid(row=0, column=1, sticky="w")
+        ttk.Label(header, text="DataOmni · 数据分析工作台", style="Toolbar.TLabel").grid(row=1, column=1, sticky="w")
+        tools = ttk.Frame(header, style="Toolbar.TFrame")
         tools.grid(row=0, column=2, rowspan=2, sticky="e")
         for col, (key, label, command, primary) in enumerate((
             ("open", "打开 CSV / Excel", self.import_file, True),
@@ -476,7 +502,7 @@ class DataOmniApp:
         self.quality_bar.grid(row=0, column=0, sticky="nsew")
 
         # 固定左栏的逻辑宽度，剩余空间全部交给右栏；不让长字段请求撑宽左栏。
-        self.body = body = ttk.Frame(self.workbench_frame)
+        self.body = body = ttk.Frame(self.workbench_frame, style="Workspace.TFrame")
         body.grid(row=3, column=0, sticky="nsew", padx=px(24), pady=(0, px(12)))
         body.columnconfigure(0, weight=0, minsize=px(344))
         body.columnconfigure(1, weight=1)
@@ -535,6 +561,8 @@ class DataOmniApp:
         inline(self._button(field_buttons, "仅选数值", self.select_numeric, rule="data"), padx=8)
 
         self._section(clean_page, "基础清洗")
+        self.diagnose_button = self._button(clean_page, "🔍 缺失值诊断", lambda: self.guard(self.missing_panel.diagnose), rule="data")
+        stack(self.diagnose_button, pady=(8, 4))
         self.missing_var = tk.StringVar(value="均值填充")
         stack(self._combo(clean_page, self.missing_var, ["删除缺失行", "均值填充", "中位数填充", "众数填充", "自定义填充"], rule="data"), pady=(8, 4))
         self.custom_var = tk.StringVar()
@@ -668,7 +696,7 @@ class DataOmniApp:
         self.multi_options.grid_remove()
         self.word_options.grid_remove()
 
-        self.right = right = ttk.Frame(body, padding=(px(20), 0, 0, 0))
+        self.right = right = ttk.Frame(body, style="Workspace.TFrame", padding=(px(20), 0, 0, 0))
         right.grid(row=0, column=1, sticky="nsew")
         right.columnconfigure(0, weight=1)
         right.rowconfigure(0, weight=1)
@@ -721,6 +749,9 @@ class DataOmniApp:
         self.log.grid(row=0, column=0, sticky="nsew")
         self.model_panel = ModelPanel(self, self.model_tab)
         self._build_optimization_tab()
+        self.missing_tab = ttk.Frame(self.tabs)
+        self.tabs.add(self.missing_tab, text="缺失诊断")
+        self.missing_panel = MissingPanel(self, self.missing_tab)
         footer = ttk.Frame(self.workbench_frame, padding=(px(24), px(6)), style="Status.TFrame")
         footer.grid(row=4, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
@@ -729,6 +760,9 @@ class DataOmniApp:
         status_surface.grid(row=0, column=0, sticky="ew")
         status_surface.columnconfigure(0, weight=1)
         ttk.Label(status_surface, textvariable=self.status_var, style="Status.TLabel").grid(row=0, column=0, sticky="ew")
+        self.update_badge = ttk.Button(status_surface, text="", style="Update.TButton", command=self.open_settings)
+        self.update_badge.grid(row=0, column=1, sticky="e")
+        self.update_badge.grid_remove()
         self.spinner = ttk.Progressbar(footer, mode="indeterminate", length=px(100))
         self.spinner.grid(row=0, column=1, sticky="e")
         self.spinner.grid_remove()
@@ -852,6 +886,7 @@ class DataOmniApp:
                 button.configure(state="normal" if data and not self.busy else "disabled")
         if hasattr(self, "model_panel"):
             self.model_panel.sync()
+        if hasattr(self, "missing_panel"): self.missing_panel.sync()
 
     def run_job(self, label, work, on_success, on_error=None):
         if self.busy:
@@ -941,6 +976,7 @@ class DataOmniApp:
         frame = self.session.current
         if frame is None:
             return
+        if hasattr(self, "missing_panel"): self.missing_panel.invalidate()
         # Listbox 在 disabled 状态下连程序插入也忽略；提交成功后先恢复状态再刷新。
         self._sync_controls()
         selected = {self.fields.get(i) for i in self.fields.curselection()}
@@ -1361,6 +1397,8 @@ class DataOmniApp:
         figures = []
         if self.figure is not None:
             figures.append((self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
+        if self.missing_panel.figure is not None:
+            figures.append(("缺失值诊断矩阵", deepcopy(self.missing_panel.figure)))
         if self.model_panel.result is not None:
             figures.extend((f"{self.model_panel.result.algorithm}：{name}", deepcopy(figure))
                            for name, figure in self.model_panel.result.figures.items())
@@ -1418,6 +1456,7 @@ class DataOmniApp:
             self._discard_chart()
         if hasattr(self, "model_panel"):
             self.model_panel.dispose()
+        if hasattr(self, "missing_panel"): self.missing_panel.dispose()
         self.root.destroy()
 
 

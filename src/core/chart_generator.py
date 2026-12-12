@@ -105,6 +105,35 @@ def _font():
     return next((f for f in ("Microsoft YaHei", "SimHei", "Noto Sans CJK SC", "DejaVu Sans") if f in installed), "DejaVu Sans")
 
 
+def generate_missing_matrix(frame, *, present_color="#0f62fe", missing_color="#d5dce8"):
+    """missingno matrix 的 Figure 封装；全量推荐独立于图像的确定性抽样。"""
+    import missingno as msno
+    from matplotlib.colors import to_rgb
+    from matplotlib.patches import Patch
+    if not isinstance(frame, pd.DataFrame) or frame.empty or not frame.columns.is_unique:
+        raise ValueError("请先导入非空且字段名唯一的数据。")
+    # 避免像素矩阵随大数据无限增长；保序均匀抽样，标题明确抽样，不影响诊断统计。
+    positions = np.linspace(0, len(frame)-1, min(len(frame), 2000), dtype=int)
+    preview = frame.iloc[positions, :60]
+    with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+        fig = Figure(figsize=(8, 4.5), layout="constrained")
+        ax = fig.add_subplot(111)
+        msno.matrix(preview, ax=ax, sparkline=False, labels=True, fontsize=9, label_rotation=25,
+                    color=to_rgb(present_color))
+        mask = preview.isna().to_numpy()
+        rgb = np.empty((*mask.shape, 3)); rgb[:] = to_rgb(present_color); rgb[mask] = to_rgb(missing_color)
+        ax.images[0].set_data(rgb)
+        ax.set_yticks([0] if len(positions)==1 else [0,len(positions)-1],
+                      [str(positions[0]+1)] if len(positions)==1 else [str(positions[0]+1),str(positions[-1]+1)])
+        ax.set_ylabel("原数据行号（1 起）")
+        fig.suptitle("缺失值矩阵 · 有色为有效值，浅块为缺失")
+        fig.legend(handles=[Patch(color=present_color, label="有效值"), Patch(color=missing_color, label="缺失值")],
+                   loc="outside lower center", ncol=2)
+        ax.set_xlabel(f"预览 {len(preview):,}/{len(frame):,} 行 · {len(preview.columns)}/{len(frame.columns)} 列；推荐按全量计算")
+        fig.dataomni_missing_mask = mask
+        return fig
+
+
 def draw_radar_profiles(ax, normalized, *, palette="tab10", colors=None, labels=None, figure_legend=False):
     """共享雷达绘图组件：只绘制已归一化矩阵，统计顺序由调用方明确决定。"""
     if not isinstance(normalized, pd.DataFrame) or not 3 <= len(normalized.columns) <= 16:

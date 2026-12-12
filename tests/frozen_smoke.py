@@ -288,6 +288,80 @@ def run(report: Path) -> int:
         result["checks"].append("Chinese wordcloud / bundled Noto glyphs + jieba dictionary / async UI / frequencies / PNG-SVG-DOCX")
         result["wordcloud"] = {"font": str(WORDCLOUD_FONT), "unique_words": len(app.text_analysis.frequencies),
                                "image": str(out / "frozen-wordcloud.png"), "system_fonts_required": False}
+        # 0.8.0：实际包内 missingno、全量建议/单步撤销及延迟启动通知，全部离线。
+        from src.ui.ui_theme import load_preferences
+        from src.core.updater import UpdateInfo
+        import missingno
+        missing_data = data.copy(deep=True)
+        missing_data.iloc[::7, 0] = np.nan
+        missing_data.iloc[::10, -1] = None
+        missing_data["高缺失演示列"] = np.nan
+        missing_data.loc[:9, "高缺失演示列"] = np.arange(10.)
+        app._loaded(missing_data, "Iris 教学缺失注入")
+        root.geometry(f"{app.px(1440)}x{app.px(900)}")
+        app.left_notebook.select(app.clean_tab)
+        app.diagnose_button.invoke()
+        deadline = time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        panel = app.missing_panel
+        assert not app.busy and panel.figure is not None
+        assert app.session.current.equals(missing_data)
+        assert panel.plan.set_index("字段").loc["高缺失演示列", "策略"] == "drop_column"
+        for ext in ("png", "jpg", "svg"):
+            save_chart(panel.figure, out / ("frozen-missing."+ext))
+        root.update()
+        ImageGrab.grab(window=root.winfo_id()).save(out / "missing-diagnosis-ui.png")
+        missing_report = ReportExporter(app.session, chart_paths=[out / "frozen-missing.png"]).export(out / "missing-report.docx")
+        assert len(Document(missing_report).inline_shapes) == 1
+        panel.apply_button.invoke()
+        deadline = time.monotonic()+30
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert not app.busy and "高缺失演示列" not in app.session.current
+        assert app.session.current.isna().sum().sum() == 0
+        assert len(app.session.operation_records) == 1
+        app.undo()
+        assert app.session.current.equals(missing_data) and panel.figure is None
+        result["checks"].append("missingno bundled matrix / PNG-JPG-SVG-DOCX / recommendations / atomic adopt / single undo")
+        result["missing_diagnosis"] = {"missingno": missingno.__version__, "rows": len(missing_data),
+                                       "source_missing": int(missing_data.isna().sum().sum()), "after_adopt_missing": 0}
+        update_info = UpdateInfo("0.9.0", "离线启动通知测试", DOWNLOAD_URL, RELEASE_DATE)
+        app.preferences.update(auto_check_updates=True, notify_updates=True)
+        with patch("src.core.updater.check_for_update", return_value=update_info) as check:
+            started = time.monotonic()
+            app.start_update_check();app.start_update_check()
+            deadline = time.monotonic()+10
+            while app.update_notice is None and time.monotonic()<deadline:
+                root.update();time.sleep(.01)
+            assert app.update_notice is not None and check.call_count == 1
+            assert time.monotonic()-started >= 1.95
+            ImageGrab.grab(window=app.update_notice.winfo_id()).save(out / "startup-update-notification.png")
+        prefs = out / "update-prefs" / "preferences.json"
+        with patch("src.ui.ui_theme.preference_path", return_value=prefs):
+            app.open_settings()
+            app.settings_frame.notify_updates.set(False)
+            app.settings_frame.save()
+            assert not load_preferences(prefs)["notify_updates"]
+            app.close()
+            root = tk.Tk()
+            app = DataOmniApp(root)
+            with patch("src.core.updater.check_for_update", return_value=update_info) as check:
+                app.start_update_check()
+                deadline = time.monotonic()+10
+                while app.available_update is None and time.monotonic()<deadline:
+                    root.update();time.sleep(.01)
+                assert app.available_update == update_info and check.call_count == 1
+                assert app.update_notice is None and app.update_badge.winfo_ismapped()
+                app.open_settings()
+                assert not app.settings_frame.notify_updates.get()
+                root.update()
+                ImageGrab.grab(window=root.winfo_id()).save(out / "startup-notification-off.png")
+        result["checks"].append("2-second single startup check / offline new-version popup / saved notification off / fresh-app badge only")
+        result["startup_notifications"] = {"delay_ms": 2000, "one_check_each_start": True,
+                                            "popup_when_enabled": True, "popup_when_disabled": False,
+                                            "fixture_version": "0.9.0", "network_used": False}
+        app.settings_frame.back()
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
