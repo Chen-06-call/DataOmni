@@ -14,7 +14,7 @@ from unittest.mock import patch
 import pandas as pd
 from pandas.testing import assert_frame_equal
 
-from src.core.updater import UpdateInfo
+from src.core.updater import UpdateInfo, UpdateCheckResult
 from src.paths import DICTIONARY_PATH, PROJECT_ROOT
 from src.ui.main_gui import DataOmniApp, WorkbenchFrame
 from src.ui.settings_frame import SettingsFrame
@@ -147,8 +147,8 @@ class SettingsViewTests(unittest.TestCase):
         def checker():
             workers.append(threading.get_ident())
             time.sleep(.2)
-            return info
-        with patch("src.ui.settings_frame.updater.check_for_update", side_effect=checker) as check, patch("webbrowser.open", return_value=True) as browser:
+            return UpdateCheckResult("update_available", info)
+        with patch("src.ui.settings_frame.updater.check_update_status", side_effect=checker) as check, patch("webbrowser.open", return_value=True) as browser:
             page.check_button.invoke()
             page.check_updates()
             self.assertTrue(page.check_button.instate(["disabled"]))
@@ -159,10 +159,10 @@ class SettingsViewTests(unittest.TestCase):
             browser.assert_not_called()
             page.download_button.invoke()
             browser.assert_called_once_with(info.download_url)
-        with patch("src.ui.settings_frame.updater.check_for_update", return_value=None):
+        with patch("src.ui.settings_frame.updater.check_update_status", return_value=UpdateCheckResult("error")):
             page.check_button.invoke()
             self.wait_update()
-        self.assertIn("网络不可用", page.update_message.get())
+        self.assertEqual("检查更新失败，请检查网络连接", page.update_message.get())
         self.assertNotIn("已是最新", page.update_message.get())
 
     def test_dictionary_status_valid_missing_and_no_mutation(self):
@@ -194,7 +194,7 @@ class SettingsViewTests(unittest.TestCase):
                 self.assertLessEqual(y+widget.winfo_height(), self.root.winfo_height())
 
     def test_pending_update_poll_cancelled_on_close(self):
-        with patch("src.ui.settings_frame.updater.check_for_update", side_effect=lambda: time.sleep(.4)):
+        with patch("src.ui.settings_frame.updater.check_update_status", side_effect=lambda: time.sleep(.4)):
             self.app.open_settings()
             page = self.app.settings_frame
             page.check_updates()

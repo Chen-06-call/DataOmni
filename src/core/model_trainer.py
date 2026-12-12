@@ -50,6 +50,12 @@ class ModelResult:
     confusion: pd.DataFrame | None = None
 
 
+@dataclass
+class ModelComparisonResult(ModelResult):
+    """兼容原导出/报告接口；metrics 为一行一个模型的对比表。"""
+    models: dict[str, ModelResult] = field(default_factory=dict)
+
+
 def _validate(frame: pd.DataFrame, features: list[str], target: str | None = None) -> tuple[pd.DataFrame, list[str]]:
     if not isinstance(frame, pd.DataFrame) or frame.empty:
         raise ValueError("当前数据为空，无法建模。")
@@ -421,6 +427,78 @@ def train_clustering(frame: pd.DataFrame, features: list[str], k: int = 3,
         ae.set(xlabel="K", ylabel="簇内平方和", title="肘部法则")
         ae.legend()
     return ModelResult("聚类", "K-Means", metrics, out, model, {"聚类结果": fs, "肘部法则": fe}, notes, None, features)
+
+
+def train_models(frame: pd.DataFrame, target: str, features: list[str], algorithms: list[str],
+                 task: str = "回归", test_size: float = .2, random_state: int = 42) -> ModelComparisonResult:
+    """复用单模型训练，以同样本/同划分对比；失败时不交付不完整的比较结论。
+
+    指标是固定留出集的结果，不意味着交叉验证或泛化最优；预处理仍各自只拟合训练集。
+    """
+    allowed = {"回归": ["线性回归", "随机森林回归"], "分类": ["逻辑回归", "随机森林分类"]}
+    if task not in allowed:
+        raise ValueError("多模型对比支持回归与分类；聚类请使用单模型训练。")
+    if (not isinstance(algorithms, (list, tuple)) or len(algorithms) < 2
+            or any(not isinstance(a, str) for a in algorithms)):
+        raise ValueError("请至少勾选两个适配的算法。")
+    if len(set(algorithms)) != len(algorithms):
+        raise ValueError("对比算法不能重复。")
+    if any(a not in allowed[task] for a in algorithms):
+        raise ValueError(f"所选算法与{task}任务不适配。")
+    snapshot, features = _validate(frame, features, target)
+    ratio = _check_test_size(test_size)
+    train = train_regression if task == "回归" else train_classification
+    models, rows, predictions = {}, [], []
+    figure = None
+    try:
+        first_positions = None
+        for name in algorithms:
+            result = train(snapshot, target, features, name, ratio, random_state)
+            models[name] = result
+            positions = result.predictions["当前数据行号"].to_numpy()
+            if first_positions is not None and not np.array_equal(first_positions, positions):
+                raise RuntimeError("模型测试集不一致，停止比较，请重新训练。")
+            first_positions = positions
+            row = {"模型": result.algorithm}
+            row.update({metric["指标"]: metric["数值"] for _, metric in result.metrics.iterrows()})
+            rows.append(row)
+            prediction = result.predictions.copy(deep=True)
+            prediction.insert(0, "模型", name)
+            predictions.append(prediction)
+        metrics = pd.DataFrame(rows)
+        keys = ["R²", "RMSE"] if task == "回归" else ["准确率", "F1"]
+        figures = {}
+        with _figure_context():
+            for index, key in enumerate(keys):
+                figure = Figure(figsize=(8, 4.6), layout="constrained")
+                axis = figure.add_subplot(111)
+                values = pd.to_numeric(metrics[key], errors="coerce").to_numpy(dtype=float)
+                finite = np.isfinite(values)
+                bars = axis.bar(np.arange(len(metrics)), np.where(finite, values, 0),
+                                width=.55, color=["#0f62fe", "#24a148"][:len(metrics)])
+                axis.set_xticks(np.arange(len(metrics)), metrics["模型"])
+                axis.set_title(f"多模型 {key} 对比"+("（越低越好）" if key == "RMSE" else "（越高越好）"), loc="left", pad=12)
+                axis.axhline(0, color="#8d8d8d", linewidth=.7)
+                axis.grid(axis="y", alpha=.2)
+                axis.bar_label(bars, labels=[f"{v:.4g}" if ok else "无定义" for v, ok in zip(values, finite)], padding=4)
+                if key in {"准确率", "F1"}: axis.set_ylim(0, 1.15)
+                else: axis.margins(y=.2)
+                figure.supxlabel(f"同一测试集 · 比例 {ratio:.0%} · 随机种子 {random_state}", fontsize=8)
+                figures["多模型指标对比" if index == 0 else f"{key}指标对比"] = figure
+        notes = [f"{len(models)} 个模型使用相同测试样本；测试集比例 {ratio:.0%}，随机种子 {random_state}。",
+                 "分类精确率/召回率/F1 为 weighted 平均；指标仅代表本次留出集，不能作为泛化最优的结论。"
+                 if task == "分类" else "R² 越高越好，MAE/MSE/RMSE 越低越好；不同行量纲不混用。"]
+        for name, model in models.items():
+            notes.extend(f"{name}：{note}" for note in model.notes)
+        return ModelComparisonResult(task=task, algorithm="多模型对比", metrics=metrics,
+                                     predictions=pd.concat(predictions, ignore_index=True), figures=figures,
+                                     notes=notes, target_name=target, feature_names=features, models=models)
+    except Exception:
+        for model in models.values():
+            for chart in model.figures.values(): chart.clear()
+        for chart in locals().get("figures", {}).values(): chart.clear()
+        if figure is not None: figure.clear()
+        raise
 
 
 def export_metrics(result: ModelResult, path: str | Path) -> Path:

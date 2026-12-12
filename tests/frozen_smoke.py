@@ -131,6 +131,37 @@ def run(report: Path) -> int:
             export_predictions(model, out / f"predictions-{i}.xlsx")
             assert model.figures
         result["checks"].append("five algorithms / metrics / predictions / XLSX")
+        # 0.4.0 批量对比复用同一划分与原导出接口；更新检查通过本地模拟清单验收。
+        from src.core.model_trainer import train_models
+        from unittest.mock import patch
+        from io import BytesIO
+        from src.core import updater
+        from src.version import RELEASE_NOTES, DOWNLOAD_URL, RELEASE_DATE
+        comparison = train_models(data, target, features, ["逻辑回归", "随机森林分类"], "分类")
+        assert len(comparison.metrics) == 2
+        assert comparison.models["逻辑回归"].predictions["当前数据行号"].tolist() == comparison.models["随机森林分类"].predictions["当前数据行号"].tolist()
+        export_metrics(comparison, out / "comparison.xlsx")
+        export_predictions(comparison, out / "comparison-predictions.csv")
+        app.model_panel.mode_var.set("多模型对比")
+        app.model_panel._show_result(comparison)
+        root.update()
+        assert len(app.model_panel.metric_tree.get_children()) == 2
+        assert app.model_panel.algorithm_checks.winfo_exists()
+        for name, fig in comparison.figures.items():
+            save_chart(fig, out / f"{name}.svg")
+        app.open_settings()
+        payload = json.dumps({"version": __version__, "release_notes": RELEASE_NOTES, "download_url": DOWNLOAD_URL, "update_time": RELEASE_DATE}).encode()
+        with patch("src.core.updater.urlopen", return_value=BytesIO(payload)):
+            app.settings_frame.check_updates()
+            deadline = time.monotonic()+10
+            while app.settings_frame.checking and time.monotonic() < deadline:
+                root.update(); time.sleep(.01)
+        assert app.settings_frame.update_message.get() == f"当前已是最新版本 (v{__version__})"
+        with patch("src.core.updater.urlopen", side_effect=TimeoutError("offline smoke")):
+            assert updater.check_update_status().status == "error"
+        app.settings_frame.back()
+        app.model_panel.mode_var.set("单模型训练")
+        result["checks"].append("regression-compatible multi-model table / identical split / XLSX-CSV-SVG / precise latest-error statuses")
         # 设置必须是主窗口内的视图；预览与返回不能重建工作台的会话/画布。
         saved_frame, saved_figure, saved_canvas = app.session.current, app.figure, app.canvas
         original_theme = app.theme_key

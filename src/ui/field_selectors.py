@@ -5,9 +5,10 @@ from src.ui.ui_widgets import Tooltip
 
 
 class CheckFieldList(ttk.Frame):
-    def __init__(self, parent, app, *, height=140, command=None):
+    def __init__(self, parent, app, *, height=140, command=None, columns=1):
         super().__init__(parent)
         self.app, self.command = app, command
+        self.columns = columns
         self.names, self.variables, self.buttons, self.reasons, self.tips = [], [], [], {}, []
         self.enabled = True
         self.columnconfigure(0, weight=1); self.rowconfigure(0, weight=1)
@@ -18,7 +19,7 @@ class CheckFieldList(ttk.Frame):
         self.canvas.configure(yscrollcommand=scroll.set)
         self.content = ttk.Frame(self.canvas)
         self.window = self.canvas.create_window((0, 0), window=self.content, anchor="nw")
-        self.content.columnconfigure(0, weight=1)
+        for column in range(columns): self.content.columnconfigure(column, weight=1, uniform="check-fields")
         self.content.bind("<Configure>", lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.window, width=e.width))
         self.canvas.bind("<MouseWheel>", self._wheel)
@@ -41,7 +42,7 @@ class CheckFieldList(ttk.Frame):
             var = tk.BooleanVar(value=name in selected and name not in self.reasons)
             button = ttk.Checkbutton(self.content, text=str(name), variable=var, command=self._changed,
                                      padding=(self.app.px(6), self.app.px(4)))
-            button.grid(row=i, column=0, sticky="ew")
+            button.grid(row=i//self.columns, column=i%self.columns, sticky="ew")
             button.bind("<MouseWheel>", self._wheel)
             self.variables.append(var); self.buttons.append(button)
             self.tips.append(Tooltip(button, self.reasons.get(name, f"勾选特征：{name}"), lambda: self.app.colors))

@@ -28,13 +28,18 @@ class ModelPanel:
 
     def _build(self):
         px = self.app.px
-        panel = ttk.Frame(self.parent, padding=(12, 8))
+        panel = ttk.Frame(self.parent, padding=(12, 4))
         stack(panel, stretch=True)
         heading = ttk.Frame(panel)
         stack(heading, pady=(0, 6))
         inline(ttk.Label(heading, text="智能建模", style="Section.TLabel"))
         inline(ttk.Label(heading, text="使用当前数据 · 监督模型按测试集评估",
                   style="Muted.TLabel"), padx=(12, 0))
+        self.mode_var = tk.StringVar(value="单模型训练")
+        self.mode_combo = ttk.Combobox(heading, textvariable=self.mode_var,
+                                       values=["单模型训练", "多模型对比"], state="readonly", width=13)
+        inline(self.mode_combo, padx=(12, 0))
+        self.app.add_tooltip(self.mode_combo, "切换单模型训练或在同一测试集上比较多个回归/分类算法")
 
         options = ttk.Frame(panel)
         stack(options)
@@ -52,19 +57,27 @@ class ModelPanel:
                 ("算法", self.algorithm_var, ["逻辑回归", "随机森林分类"], 12),
                 ("目标字段", self.target_var, [], 10))):
             group = ttk.Frame(options)
+            if i == 0: self.task_group = group
             group.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 8, 8 if i < 2 else 0))
             stack(ttk.Label(group, text=label), pady=(0, px(4)))
             combo = (FieldPicker(group, self.app, var) if i == 2 else
                      ttk.Combobox(group, textvariable=var, values=values, state="readonly", width=width))
             stack(combo)
             setattr(self, ("task_combo", "algorithm_combo", "target_combo")[i], combo)
+            if i == 1:
+                self.algorithm_checks = CheckFieldList(group, self.app, height=62, columns=2)
+                stack(self.algorithm_checks)
+                self.algorithm_checks.set_fields(["线性回归", "随机森林回归", "逻辑回归", "随机森林分类"])
+                self.algorithm_checks.grid_remove()
         ratio_group = ttk.Frame(options)
+        self.ratio_group = ratio_group
         ratio_group.grid(row=1, column=0, sticky="w", pady=(8, 0))
         self.ratio_label = ttk.Label(ratio_group, text="测试集比例 (%)")
         inline(self.ratio_label)
         self.ratio_spin = ttk.Spinbox(ratio_group, from_=5, to=50, increment=5, textvariable=self.ratio_var, width=7)
         inline(self.ratio_spin, padx=(8, 0))
         k_group = ttk.Frame(options)
+        self.k_group = k_group
         k_group.grid(row=1, column=1, sticky="w", pady=(8, 0))
         self.k_label = ttk.Label(k_group, text="聚类数 K")
         inline(self.k_label)
@@ -72,20 +85,31 @@ class ModelPanel:
         inline(self.k_spin, padx=(8, 0))
 
         body = ttk.Frame(panel)
-        stack(body, pady=(8, 0), stretch=True)
+        stack(body, pady=(4, 0), stretch=True)
         body.columnconfigure(0, weight=0, minsize=px(222))
         body.columnconfigure(1, weight=1)
         body.rowconfigure(0, weight=1)
         left = ttk.Frame(body, width=px(222), padding=(0, 0, px(12), 0))
-        right = ttk.Frame(body)
+        result_viewport = ttk.Frame(body)
         left.grid(row=0, column=0, sticky="nsew")
         left.grid_propagate(False)
-        right.grid(row=0, column=1, sticky="nsew")
+        result_viewport.grid(row=0, column=1, sticky="nsew")
+        result_viewport.columnconfigure(0, weight=1); result_viewport.rowconfigure(0, weight=1)
+        self.result_canvas = tk.Canvas(result_viewport, highlightthickness=0, width=px(250), bg=self.app.colors["canvas"])
+        self.result_canvas.grid(row=0, column=0, sticky="nsew")
+        self.result_scroll = ttk.Scrollbar(result_viewport, command=self.result_canvas.yview)
+        self.result_scroll.grid(row=0, column=1, sticky="ns")
+        self.result_scroll.grid_remove()
+        self.result_canvas.configure(yscrollcommand=self.result_scroll.set)
+        right = self.result_content = ttk.Frame(self.result_canvas)
+        self.result_window = self.result_canvas.create_window((0, 0), window=right, anchor="nw")
+        self.result_canvas.bind("<Configure>", lambda e: self._resize_results())
+        right.bind("<Configure>", lambda e: self.result_canvas.configure(scrollregion=self.result_canvas.bbox("all")))
         left.columnconfigure(0, weight=1)
         left.rowconfigure(1, weight=1)
         # 小窗口优先保留特征列表与图表空间，操作说明固定高度并可滚动。
         feature_head = ttk.Frame(left)
-        feature_head.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        feature_head.grid(row=0, column=0, sticky="ew", pady=(0, 2))
         feature_head.columnconfigure(0, weight=1)
         feature_head.columnconfigure(1, weight=1)
         ttk.Label(feature_head, text="特征字段（多选）").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 4))
@@ -122,6 +146,7 @@ class ModelPanel:
             self.app.add_tooltip(widget, description)
         self.note_var = tk.StringVar(value="尚未运行模型")
         note_frame = ttk.Frame(left)
+        self.note_frame = note_frame
         note_frame.grid(row=3, column=0, sticky="ew", pady=(6, 0))
         self.note_text = tk.Text(note_frame, height=3, width=18, wrap="word", relief="flat",
                                  bg=self.app.colors["surface"], fg=self.app.colors["muted"],
@@ -145,6 +170,7 @@ class ModelPanel:
         inline(self.figure_combo)
         self.figure_combo.bind("<<ComboboxSelected>>", lambda _event: self._show_figure())
         metric_holder = ttk.Frame(right, height=px(150))
+        self.metric_holder = metric_holder
         stack(metric_holder)
         metric_holder.grid_propagate(False)
         self.metric_tree = self.app._tree(metric_holder)
@@ -159,7 +185,9 @@ class ModelPanel:
         self.task_var.trace_add("write", lambda *_: self._task_changed())
         self.target_var.trace_add("write", lambda *_: self._exclude_target())
         self.algorithm_var.trace_add("write", lambda *_: self._exclude_target())
+        self.mode_var.trace_add("write", lambda *_: self._mode_changed())
         self._task_changed()
+        self.parent.bind("<Configure>", lambda e: self._resize_results(), add=True)
 
     def apply_theme(self):
         """把主题 token 同步到建模页的 Tk 原生控件和 Matplotlib 画布。
@@ -170,6 +198,8 @@ class ModelPanel:
         """
         colors = self.app.colors
         self.features.apply_theme()
+        self.algorithm_checks.apply_theme()
+        self.result_canvas.configure(bg=colors["canvas"])
         try:
             self.note_text.configure(
                 bg=colors["surface"], fg=colors["muted"],
@@ -181,6 +211,7 @@ class ModelPanel:
             pass
         if self.figure is not None:
             self.app._theme_figure(self.figure)
+            self._theme_comparison_labels()
             if self.canvas is not None:
                 self.canvas.draw_idle()
 
@@ -191,6 +222,19 @@ class ModelPanel:
         self.algorithm_combo.configure(values=algorithms)
         if self.algorithm_var.get() not in algorithms:
             self.algorithm_var.set(algorithms[0])
+        self.algorithm_checks.set_reasons({name: f"该算法不适合当前{task}任务；请切换任务类型"
+                                          for name in self.algorithm_checks.names if name not in algorithms})
+        # 仅在切换任务时默认勾选适配算法；普通状态同步不能重选用户已清空的选项。
+        if getattr(self, "_comparison_task", None) != task:
+            names = algorithms+[name for name in self.algorithm_checks.names if name not in algorithms]
+            self.algorithm_checks.set_fields(names, selected=algorithms,
+                                             reasons={name: f"该算法不适合当前{task}任务；请切换任务类型"
+                                                      for name in names if name not in algorithms})
+            self._comparison_task = task
+        self.mode_combo.configure(values=["单模型训练"] if task == "聚类" else ["单模型训练", "多模型对比"])
+        if task == "聚类" and self.mode_var.get() != "单模型训练":
+            self.mode_var.set("单模型训练")
+        self._show_mode_controls()
         supervised = task != "聚类"
         state = "normal" if supervised else "disabled"
         self.target_combo.configure(state="readonly" if supervised else "disabled")
@@ -200,6 +244,66 @@ class ModelPanel:
         self.k_label.configure(state="normal" if task == "聚类" else "disabled")
         self._refresh_target_values()
         self._exclude_target()
+
+    def _show_mode_controls(self):
+        comparison = self.mode_var.get() == "多模型对比"
+        if comparison:
+            self.algorithm_combo.grid_remove()
+            self.algorithm_checks.grid()
+            self.note_frame.grid_remove()
+            self.metric_holder.configure(height=self.app.px(132))
+            self.ratio_group.grid(in_=self.task_group, row=2, column=0, sticky="w", pady=(6, 0))
+            self.k_group.grid_remove()
+            # 对比模式保留必需的对比表/图导出，单模型预测入口切回单模型即可使用。
+            # 减少一行操作，最低窗口仍保留可滚动特征区域。
+            self.export_prediction_button.grid_remove()
+            self.save_figures_button.grid_configure(row=1)
+            self.format_combo.grid_configure(row=1)
+        else:
+            self.algorithm_checks.grid_remove()
+            self.algorithm_combo.grid()
+            self.note_frame.grid()
+            self.metric_holder.configure(height=self.app.px(150))
+            self.ratio_group.grid(in_=self.task_group.master, row=1, column=0, sticky="w", pady=(8, 0))
+            self.k_group.grid()
+            self.export_prediction_button.grid()
+            self.save_figures_button.grid_configure(row=2)
+            self.format_combo.grid_configure(row=2)
+        self.start_button.configure(text="开始对比" if comparison else "开始建模")
+        self._resize_results()
+
+    def _resize_results(self):
+        if not hasattr(self, "metric_holder"): return
+        comparison = self.mode_var.get() == "多模型对比"
+        compact = comparison and self.app.root.winfo_height() < self.app.px(800)
+        self.metric_holder.configure(height=self.app.px(132 if comparison else 150))
+        width, height = self.result_canvas.winfo_width(), self.result_canvas.winfo_height()
+        # 对比模式小窗口使用局部结果滚动，保留表格两行和图表真实高度，不压成细线。
+        if compact:
+            self.result_scroll.grid()
+            height = max(height, self.app.px(410))
+        else:
+            self.result_scroll.grid_remove()
+            self.result_canvas.yview_moveto(0)
+        self.result_canvas.itemconfigure(self.result_window, width=max(1, width), height=max(1, height))
+        columns = 1 if width < self.app.px(500) else 2
+        if self.algorithm_checks.columns != columns:
+            self.algorithm_checks.columns = columns
+            for i, button in enumerate(self.algorithm_checks.buttons):
+                button.grid_configure(row=i//columns, column=i%columns)
+            for i in range(2):
+                self.algorithm_checks.content.columnconfigure(i, weight=1 if i < columns else 0,
+                                                              uniform="check-fields" if columns == 2 else "", minsize=0)
+
+    def _theme_comparison_labels(self):
+        if isinstance(self.result, trainer.ModelComparisonResult) and self.figure is not None:
+            for axis in self.figure.axes:
+                for text in axis.texts: text.set_color(self.app.colors["ink"])
+
+    def _mode_changed(self):
+        if not hasattr(self, "start_button"): return
+        self._task_changed()
+        self.sync()
 
     def _exclude_target(self):
         frame = self.app.session.current
@@ -242,7 +346,7 @@ class ModelPanel:
         state = "normal" if has_data and not busy else "disabled"
         for widget in (self.task_combo, self.algorithm_combo, self.target_combo,
                        self.ratio_spin, self.k_spin, self.features, self.select_all, self.clear_features,
-                       self.start_button):
+                       self.start_button, self.mode_combo, self.algorithm_checks):
             try:
                 widget.configure(state=state)
             except tk.TclError:
@@ -251,6 +355,7 @@ class ModelPanel:
             self._task_changed()
             self.task_combo.configure(state="readonly")
             self.algorithm_combo.configure(state="readonly")
+            self.mode_combo.configure(state="readonly")
         result_state = "normal" if self.result is not None and not busy else "disabled"
         for widget in (self.export_metric_button, self.export_prediction_button, self.save_figures_button):
             widget.configure(state=result_state)
@@ -277,6 +382,10 @@ class ModelPanel:
         task = self.task_var.get()
         features = self._selected_features()
         algorithm = self.algorithm_var.get()
+        comparison = self.mode_var.get() == "多模型对比"
+        algorithms = self.algorithm_checks.selected()
+        if comparison and len(algorithms) < 2:
+            raise ValueError("多模型对比请至少勾选两个适配的算法。")
         target = self.target_var.get()
         if task != "聚类" and not self.target_var.get():
             raise ValueError("请选择目标字段。")
@@ -287,14 +396,16 @@ class ModelPanel:
             raise ValueError("测试集比例和 K 值必须填写有效数字。") from exc
         snapshot = frame.copy(deep=True)
         def work():
+            if comparison:
+                return trainer.train_models(snapshot, target, features, algorithms, task, ratio)
             if task == "回归":
                 return trainer.train_regression(snapshot, target, features, algorithm, ratio)
             if task == "分类":
                 return trainer.train_classification(snapshot, target, features, algorithm, ratio)
             return trainer.train_clustering(snapshot, features, k)
         self._clear_result()
-        self.note_var.set("模型训练中，结果生成后会显示在右侧。")
-        self.app.run_job("智能建模", work, self._show_result,
+        self.note_var.set("正在按相同测试集逐个训练，请稍候。" if comparison else "模型训练中，结果生成后会显示在右侧。")
+        self.app.run_job("多模型对比" if comparison else "智能建模", work, self._show_result,
                          on_error=lambda exc: self.note_var.set("建模失败：" + str(exc)))
 
     def _clear_result(self):
@@ -308,7 +419,15 @@ class ModelPanel:
     def _show_result(self, result):
         self._clear_figure()
         self.result = result
-        self.app._fill_tree(self.metric_tree, result.metrics)
+        if isinstance(result, trainer.ModelComparisonResult):
+            # 预览优先呈现主要指标，完整指标、样本数与口径仍通过现有接口导出。
+            columns = ["模型", "R²", "RMSE", "MAE"] if result.task == "回归" else ["模型", "准确率", "F1", "精确率", "召回率"]
+            display = result.metrics[[c for c in columns if c in result.metrics]].copy()
+            for column in display.columns[1:]:
+                display[column] = display[column].map(lambda value: f"{value:.4f}" if pd.notna(value) else "无定义")
+            self.app._fill_tree(self.metric_tree, display)
+        else:
+            self.app._fill_tree(self.metric_tree, result.metrics)
         names = list(result.figures)
         self.figure_combo.configure(values=names)
         self.figure_var.set(names[0] if names else "")
@@ -363,6 +482,8 @@ class ModelPanel:
         self.toolbar.grid(row=1, column=0, sticky="ew")
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
         self.app._theme_figure(figure)
+        self._theme_comparison_labels()
+        self._resize_results()
         self.app._apply_native_theme(self.chart_frame)
         self.canvas.draw_idle()
 
@@ -407,4 +528,6 @@ class ModelPanel:
         if self.result:
             for figure in self.result.figures.values():
                 figure.clear()
+            for model in getattr(self.result, "models", {}).values():
+                for figure in model.figures.values(): figure.clear()
         self.result = None

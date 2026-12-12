@@ -158,9 +158,9 @@ class SettingsFrame(ttk.Frame):
         self.check_progress.start(12)
         def worker():
             try:
-                result = updater.check_for_update()
+                result = updater.check_update_status()
             except Exception:
-                result = None
+                result = updater.UpdateCheckResult("error")
             self.update_results.put(result)
         threading.Thread(target=worker, daemon=True, name="DataOmni-manual-update").start()
         self.poll_id = self.after(100, self._poll_updates)
@@ -178,13 +178,16 @@ class SettingsFrame(ttk.Frame):
         self.check_button.configure(state="normal")
         self.check_progress.stop()
         self.check_progress.grid_remove()
-        if result is None:
-            # 原接口的 None 包括“同版/无新版本”和“检查失败”，不能假称已经是最新版。
-            self.update_message.set("未发现可提示的新版本；若网络不可用，可稍后重试。")
-        else:
-            self.active_update = result
-            self.update_message.set(f"发现新版本 {result.version}\n{result.release_notes[:240]}")
+        if result.status == "latest":
+            self.update_message.set(f"当前已是最新版本 (v{__version__})")
+        elif result.status == "update_available" and result.info is not None:
+            self.active_update = result.info
+            self.update_message.set(f"发现新版本 v{result.info.version}\n{result.info.release_notes[:240]}")
             self.download_button.grid()
+        elif result.status == "remote_older" and result.info is not None:
+            self.update_message.set(f"当前版本 v{__version__} 高于远端版本 v{result.info.version}，无需更新。")
+        else:
+            self.update_message.set("检查更新失败，请检查网络连接")
 
     def download_update(self):
         if self.active_update is None:

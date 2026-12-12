@@ -52,16 +52,33 @@ def parse_manifest(payload: bytes) -> UpdateInfo:
     return UpdateInfo(data["version"], notes, url, date)
 
 
-def check_for_update(local_version: str = __version__, *, timeout: float = 5) -> UpdateInfo | None:
-    """网络、解码与清单错误全部静默；同版与旧版不提示。"""
+@dataclass(frozen=True)
+class UpdateCheckResult:
+    """检查结论与清单分离，失败不能被误报为最新版。"""
+    status: str
+    info: UpdateInfo | None = None
+    error: str = ""
+
+
+def check_update_status(local_version: str = __version__, *, timeout: float = 5) -> UpdateCheckResult:
+    """精确返回 update_available/latest/error；远端旧版另记 remote_older，避免假称同版。"""
     try:
+        local = version_tuple(local_version)
         request = Request(UPDATE_URL, headers={"User-Agent": f"DataOmni/{local_version}",
                                                "Accept": "application/json"})
         with urlopen(request, timeout=timeout) as response:
             info = parse_manifest(response.read(MAX_MANIFEST_BYTES + 1))
-        return info if version_tuple(info.version) > version_tuple(local_version) else None
-    except Exception:
-        return None
+        remote = version_tuple(info.version)
+        status = "update_available" if remote > local else "latest" if remote == local else "remote_older"
+        return UpdateCheckResult(status, info)
+    except Exception as exc:
+        return UpdateCheckResult("error", error=str(exc))
+
+
+def check_for_update(local_version: str = __version__, *, timeout: float = 5) -> UpdateInfo | None:
+    """保留原启动接口：仅返回新版；网络失败仍静默、不阻塞工作台。"""
+    result = check_update_status(local_version, timeout=timeout)
+    return result.info if result.status == "update_available" else None
 
 
 class UpdateMonitor:
