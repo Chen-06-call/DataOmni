@@ -326,7 +326,7 @@ def run(report: Path) -> int:
         result["checks"].append("missingno bundled matrix / PNG-JPG-SVG-DOCX / recommendations / atomic adopt / single undo")
         result["missing_diagnosis"] = {"missingno": missingno.__version__, "rows": len(missing_data),
                                        "source_missing": int(missing_data.isna().sum().sum()), "after_adopt_missing": 0}
-        update_info = UpdateInfo("0.10.0", "离线启动通知测试", DOWNLOAD_URL, RELEASE_DATE)
+        update_info = UpdateInfo("1.1.0", "离线启动通知测试", DOWNLOAD_URL, RELEASE_DATE)
         app.preferences.update(auto_check_updates=True, notify_updates=True)
         with patch("src.core.updater.check_for_update", return_value=update_info) as check:
             started = time.monotonic()
@@ -360,7 +360,7 @@ def run(report: Path) -> int:
         result["checks"].append("2-second single startup check / offline new-version popup / saved notification off / fresh-app badge only")
         result["startup_notifications"] = {"delay_ms": 2000, "one_check_each_start": True,
                                             "popup_when_enabled": True, "popup_when_disabled": False,
-                                            "fixture_version": "0.10.0", "network_used": False}
+                                            "fixture_version": "1.1.0", "network_used": False}
         app.settings_frame.back()
         # 0.9.0：从真实 CSV/XLSX 通过批量按钮/配置窗口走完三种合并。
         from src.core.file_converter import batch_import_and_merge
@@ -421,6 +421,57 @@ def run(report: Path) -> int:
         result["checks"].append("batch CSV-XLSX / real config + async button / 16x4 concat + missing alignment / 12x5 key outer / positional join / operation log + report")
         result["batch_import"] = {"concat_shape": [16,4], "key_shape": [12,5], "index_shape": [8,6],
                                   "full_key_range_preserved": True, "files_unmodified": True}
+        # 1.0.0：实际冻结 SQLAlchemy/SQLite 数据读取；MySQL 只验证包内驱动/认证与引擎配置。
+        import sqlite3
+        from contextlib import closing
+        import hashlib
+        import importlib.metadata
+        from src.core.db_connector import DatabaseConnector, DatabaseConnectionError
+        from cryptography.hazmat.primitives.asymmetric import rsa
+        import pymysql._auth
+        assert pymysql._auth._have_cryptography
+        private_key = rsa.generate_private_key(public_exponent=65537,key_size=2048)
+        assert private_key.key_size == 2048
+        mysql_connector = DatabaseConnector("mysql",user="offline_test",password="offline_fixture_only",database="offline_fixture")
+        mysql_engine = mysql_connector._make_engine()
+        assert mysql_engine.dialect.name == "mysql" and mysql_engine.dialect.driver == "pymysql"
+        mysql_engine.dispose();mysql_connector.clear_credentials()
+        db_path = out / "frozen-import.sqlite"
+        db_data = pd.DataFrame({"编号":range(1,17),"名称":[f"教学记录{i}" for i in range(1,17)],"数值":[i*2.5 for i in range(1,17)]})
+        with closing(sqlite3.connect(db_path)) as con, con:
+            db_data.to_sql("销售数据",con,index=False,if_exists="replace")
+            pd.DataFrame(columns=["id","value"]).to_sql("empty_table",con,index=False,if_exists="replace")
+        db_hash = hashlib.sha256(db_path.read_bytes()).hexdigest()
+        core_connector = DatabaseConnector(path=db_path)
+        try:core_connector.read_table("empty_table")
+        except DatabaseConnectionError as exc:assert "为空" in str(exc)
+        else:raise AssertionError("empty table was accepted")
+        app.database_button.invoke();root.update();dialog=app.database_dialog
+        dialog.kind.set("MySQL");root.update()
+        ImageGrab.grab(window=dialog.win.winfo_id()).save(out / "database-mysql-config.png")
+        dialog.kind.set("SQLite");dialog.path.set(str(db_path));dialog.connect_button.invoke()
+        deadline=time.monotonic()+20
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert not app.busy and "销售数据" in dialog.table_combo['values']
+        dialog.table.set("销售数据");dialog.replace_confirm.set(True);dialog.sync();root.update()
+        ImageGrab.grab(window=dialog.win.winfo_id()).save(out / "database-sqlite-config.png")
+        dialog.read_button.invoke()
+        deadline=time.monotonic()+20
+        while app.busy and time.monotonic()<deadline:
+            root.update();time.sleep(.01)
+        assert not app.busy and app.database_dialog is None and app.session.current.equals(db_data)
+        assert len(app.data_tree.get_children())==10 and "16 行 × 3 列" in app.status_var.get()
+        assert hashlib.sha256(db_path.read_bytes()).hexdigest()==db_hash
+        root.update();ImageGrab.grab(window=root.winfo_id()).save(out / "database-preview-ui.png")
+        export_data(app.session.current,out / "database-export.xlsx")
+        export_operation_log(app.session.operation_records,out / "database-operations.csv")
+        db_report=ReportExporter(app.session).export(out / "database-report.md")
+        assert "数据库导入" in db_report.read_text(encoding="utf-8")
+        result["checks"].append("SQLAlchemy + SQLite readonly / real dialog + 16x3 read / empty-table rejection / file hash / XLSX + log + report / bundled MySQL dialect + RSA (no live server)")
+        result["database_import"]={"sqlite_rows":16,"sqlite_columns":3,"file_unchanged":True,
+                                    "sqlalchemy":importlib.metadata.version("sqlalchemy"),"pymysql":importlib.metadata.version("pymysql"),
+                                    "mysql_driver_loaded":True,"rsa_key_generated":True,"mysql_live_server":False}
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

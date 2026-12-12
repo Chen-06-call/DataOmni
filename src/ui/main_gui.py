@@ -43,6 +43,7 @@ from src.ui.settings_frame import SettingsFrame
 from src.ui.help_frame import HelpFrame
 from src.ui.missing_gui import MissingPanel
 from src.ui.batch_import_dialog import BatchImportDialog
+from src.ui.database_dialog import DatabaseDialog
 from src.core.report_exporter import ReportExporter, ReportChart
 
 from src.paths import PROJECT_ROOT as ROOT, ASSETS_DIR, EXAMPLES_DIR
@@ -78,6 +79,7 @@ class DataOmniApp:
         self.text_analysis = None
         self.txt_window = None
         self.batch_dialog = None
+        self.database_dialog = None
         self._chart_preview_after = None
         self.update_monitor = None
         self.update_notice = None
@@ -532,6 +534,9 @@ class DataOmniApp:
         self.batch_import_button = self._button(import_page, "📁 批量导入与合并", lambda: self.guard(self.import_batch))
         stack(self.batch_import_button, pady=4)
         self.add_tooltip(self.batch_import_button, "多选 CSV / Excel，纵向追加或按共有键/行位置横向连接；成功后载入新数据集")
+        self.database_button = self._button(import_page, "🗄 连接数据库", lambda: self.guard(self.open_database))
+        stack(self.database_button, pady=4)
+        self.add_tooltip(self.database_button,"连接本地 SQLite 或 MySQL，选择非空数据表进入当前分析工作流")
         stack(self._button(import_page, "体验鸢尾花示例", self.load_sample), pady=4)
         stack(ttk.Label(import_page, text="当前工作流", style="Section.TLabel"), pady=(22, 6))
         stack(ttk.Label(import_page, text="1  导入或转换数据\n2  在清洗页选择字段并处理\n3  在可视化页生成图表\n4  右侧切换预览、建模和辅助优化",
@@ -1065,6 +1070,11 @@ class DataOmniApp:
             self.batch_dialog = BatchImportDialog(self,inspection)
         self.run_job("检查批量导入文件",lambda:inspect_batch_files(paths),success)
 
+    def open_database(self):
+        if self.database_dialog is not None and self.database_dialog.win.winfo_exists():
+            self.database_dialog.win.lift();return
+        self.database_dialog = DatabaseDialog(self)
+
     def _choose_sheet(self, path, names):
         if not names:
             raise ValueError("Excel 文件没有工作表。")
@@ -1456,6 +1466,7 @@ class DataOmniApp:
             return
         self.closed = True
         if self.batch_dialog is not None:self.batch_dialog.close(force=True)
+        if self.database_dialog is not None:self.database_dialog.close(force=True)
         for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
         self.settings_frame.dispose()
