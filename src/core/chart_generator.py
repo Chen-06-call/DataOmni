@@ -8,6 +8,8 @@ from matplotlib import font_manager, rc_context
 from matplotlib.figure import Figure
 from matplotlib.colors import to_rgba
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
+from sklearn.decomposition import PCA
+from sklearn.preprocessing import StandardScaler
 
 CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线图": "box", "散点图": "scatter",
                "小提琴图": "violin", "气泡图": "bubble",
@@ -327,6 +329,81 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
         if ylabel and kind not in {"pie", "scatter"}:
             ax.set_ylabel(ylabel)
         return fig
+
+
+def perform_pca_and_plot(df, feature_cols, n_components=2, color_col=None):
+    """标准化全量有效样本再降维；仅绘图确定性抽样，不修改会话或训练模型。"""
+    if not isinstance(df, pd.DataFrame) or df.empty or not df.columns.is_unique:
+        raise ValueError("请先导入非空且字段名唯一的数据。")
+    features = list(feature_cols) if feature_cols is not None else []
+    if len(features) < 2:
+        raise ValueError("PCA 降维至少需要 2 个数值特征")
+    if len(set(features)) != len(features) or any(c not in df for c in features):
+        raise ValueError("PCA 特征字段重复或不存在，请重新选择。")
+    if isinstance(n_components, bool) or n_components not in (2, 3):
+        raise ValueError("PCA 降维维度仅支持 2 或 3。")
+    n_components = int(n_components)
+    if len(features) < n_components:
+        raise ValueError(f"生成 {n_components}D PCA 至少需要 {n_components} 个数值特征。")
+    _numeric(df, features)
+    if color_col is not None and color_col not in df:
+        raise ValueError("颜色分组字段不存在，请重新选择。")
+    # 有效行掩码按位置同步颜色标签，避免重复索引导致错位；不对输入数据填充或覆盖。
+    values = df[features].to_numpy(dtype=float, na_value=np.nan)
+    valid = np.isfinite(values).all(axis=1)
+    clean = values[valid]
+    if len(clean) < n_components:
+        raise ValueError(f"剔除缺失/非有限值后，至少需要 {n_components} 行有效样本。")
+    standardized = StandardScaler().fit_transform(clean)
+    if not np.isfinite(standardized).all() or not np.any(np.var(standardized, axis=0) > 0):
+        raise ValueError("所选特征没有有效变化，无法计算 PCA 方差解释率。")
+    pca = PCA(n_components=n_components, random_state=42)
+    scores = pca.fit_transform(standardized)
+    ratios = pca.explained_variance_ratio_.copy()
+    if not np.isfinite(ratios).all():
+        raise ValueError("数据数值范围异常，无法计算有效方差解释率，请先清洗。")
+    groups = None
+    if color_col is not None:
+        raw = df[color_col].iloc[np.flatnonzero(valid)]
+        # 缺失分组使用独立编码，不与同名的真实字符串类别混合。
+        keys = [("missing",) if pd.isna(v) else (type(v).__name__, str(v)) for v in raw]
+        unique = list(dict.fromkeys(keys))
+        if len(unique) > 30:
+            raise ValueError("颜色分组超过 30 类，请选择类别较少的字段或取消分组。")
+        lookup = {key: i for i, key in enumerate(unique)}
+        groups = np.asarray([lookup[key] for key in keys])
+        labels = ["（分组缺失）" if key == ("missing",) else key[1] for key in unique]
+    # 解释率按全部有效样本计算；大量点只在显示阶段均匀抽样以保持画布响应。
+    draw_positions = np.linspace(0, len(scores)-1, min(len(scores), 20000), dtype=int)
+    with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+        figure = Figure(figsize=(8.5, 5.6), dpi=100, layout="constrained")
+        axis = figure.add_subplot(111, projection="3d" if n_components == 3 else None)
+        if groups is None:
+            axis.scatter(*scores[draw_positions].T, s=22, alpha=.7, color="#0f62fe")
+        else:
+            for i, (label, shade) in enumerate(zip(labels, _colors("tab10", len(labels)))):
+                positions = draw_positions[groups[draw_positions] == i]
+                axis.scatter(*scores[positions].T, s=22, alpha=.75, color=shade, label=label)
+            axis.legend(title=str(color_col), loc="best" if n_components == 2 else "upper left", fontsize=8)
+        axis.set_xlabel(f"主成分1 ({ratios[0]:.2%})")
+        axis.set_ylabel(f"主成分2 ({ratios[1]:.2%})")
+        if n_components == 3:
+            axis.set_zlabel(f"主成分3 ({ratios[2]:.2%})")
+            # 3D 投影的轴标签不参与 constrained_layout，显式留出底部说明空间。
+            figure.set_layout_engine(None)
+            axis.set_position([.04, .26, .88, .58])
+            for label_axis in (axis.xaxis, axis.yaxis, axis.zaxis):
+                label_axis.label.set_fontsize(9)
+                label_axis.labelpad = 2
+        axis.set_title(f"PCA {n_components}D 降维分析 · 标准化特征", pad=16)
+        notice = f"共生成{n_components}个主成分，累计方差解释率：{ratios.sum():.2%}"
+        figure.supxlabel(notice + f"\n有效样本 {len(clean):,}/{len(df):,} · 略过缺失/非有限值 {int((~valid).sum()):,} 行 · 绘制 {len(draw_positions):,} 点", fontsize=9, y=.02 if n_components == 3 else .01)
+        figure.dataomni_pca = {"features": features, "explained_variance_ratio": ratios,
+                               "scores": scores, "valid_positions": np.flatnonzero(valid),
+                               "draw_positions": draw_positions, "n_components": n_components}
+        figure.dataomni_chart_notice = notice
+        figure.dataomni_report_name = f"PCA {n_components}D 降维分析（累计方差解释率 {ratios.sum():.2%}）"
+        return figure, ratios
 
 
 def generate_wordcloud(series, *, max_words=200, background_color="white", font_path=None,

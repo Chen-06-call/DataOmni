@@ -107,3 +107,7 @@ DataOmni.ico 为代码生成的多尺寸数据柱图标（16–256 像素），�
 ## 1.4.0 离线预测边界
 
 ModelResult 附加原始 class_labels，不改变既有指标和图表；保存函数只落盘已拟合 Pipeline 与预测元数据，临时文件原子替换。load_model 校验协议/特征/拟合状态；predict_new_data 按固定顺序取列，沿用 _clean_features，分类编码解回原标签，返回新增 Prediction 的数据副本。ModelPanel 通过 run_job 后台保存、加载、读取与预测，主线程仅弹出对话框和提交结果。用户确认载入才调用现有 _loaded，复用 1000 行预览与后台统计路径；取消不修改会话。joblib 不可当作安全沙箱，载入前明确可信来源提醒。
+
+## 1.5.0 PCA 降维
+
+独立 PcaDialog 懒创建于可视化入口，不改变 CHART_TYPES 与旧图参数。perform_pca_and_plot 只读输入：位置掩码处理有效样本，StandardScaler 后 PCA，返回 Figure 和解释率；Figure 附带投影快照、样本位置和报告标题。配置先在主线程读出，run_job 后台计算/绘图，主线程 _present_chart 提交；普通实时预览不得覆盖 PCA。高清保存和报告复用已有 Figure 快照路径。3D 随 Matplotlib mplot3d 收集，无新依赖。

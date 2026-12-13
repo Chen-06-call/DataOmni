@@ -136,6 +136,7 @@ def main():
          "--collect-data", "certifi",
          "--hidden-import", "missingno",
          "--hidden-import", "joblib",
+         "--hidden-import", "mpl_toolkits.mplot3d",
          "--hidden-import", "sqlalchemy.dialects.sqlite.pysqlite",
          "--hidden-import", "sqlalchemy.dialects.mysql.pymysql",
          "--hidden-import", "pymysql", "--collect-submodules", "pymysql",

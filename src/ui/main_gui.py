@@ -324,6 +324,8 @@ class DataOmniApp:
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
         if hasattr(self, "missing_panel"): self.missing_panel.apply_theme()
+        if getattr(self, "pca_dialog", None) is not None and self.pca_dialog.win.winfo_exists():
+            self.pca_dialog.apply_theme()
         self.preview_interactions.apply_theme()
         self._refresh_icons()
 
@@ -344,6 +346,11 @@ class DataOmniApp:
             axis.tick_params(colors=c["ink"])
             axis.xaxis.label.set_color(c["ink"])
             axis.yaxis.label.set_color(c["ink"])
+            if getattr(axis, "name", "") == "3d":
+                axis.zaxis.label.set_color(c["ink"])
+                for pane_axis in (axis.xaxis, axis.yaxis, axis.zaxis):
+                    pane_axis.pane.set_facecolor(c["surface"])
+                    pane_axis.pane.set_edgecolor(c["border"])
             axis.title.set_color(c["ink"])
             for location in ("left", "right"):
                 title = axis.get_title(loc=location)
@@ -681,6 +688,8 @@ class DataOmniApp:
         self.kind_combo.configure(values=list(CHART_TYPES))
         self.controls.append((self.kind_combo, "data", "readonly"))
         stack(self.kind_combo, pady=8)
+        self.pca_button = self._button(viz_page, "🧬 PCA 降维分析", self.open_pca, rule="data")
+        stack(self.pca_button, pady=(0, 6))
         self.text_var, self.max_words_var, self.word_background_var = tk.StringVar(), tk.StringVar(value="200"), tk.StringVar(value="white")
         self.word_options = ttk.Frame(viz_page)
         stack(self.word_options, pady=(2, 6))
@@ -1472,6 +1481,15 @@ class DataOmniApp:
         if messagebox.askyesno("恢复导入数据", "恢复为本次导入时的原始数据？当前清洗结果可通过撤销找回。", parent=self.root):
             self.guard(lambda: self._restore_data(self.session.reset, "已恢复导入数据"))
 
+    def open_pca(self):
+        if self.session.current is None:
+            raise ValueError("请先导入数据。")
+        from src.ui.pca_dialog import PcaDialog
+        previous = getattr(self, "pca_dialog", None)
+        if previous is not None and previous.win.winfo_exists():
+            previous.close()
+        self.pca_dialog = PcaDialog(self)
+
     def draw_chart(self):
         self.guard(lambda: self._render_chart(select_tab=True))
 
@@ -1675,12 +1693,17 @@ class DataOmniApp:
     def _schedule_chart_preview(self):
         if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
             return
+        if hasattr(self.figure, "dataomni_pca"):
+            # 独立 PCA 配置的计算结果不能被普通图表参数防抖回调覆盖。
+            return
         if self._chart_preview_after is not None:
             self.root.after_cancel(self._chart_preview_after)
         self._chart_preview_after = self.root.after(450, self._preview_chart)
 
     def _preview_chart(self):
         self._chart_preview_after = None
+        if self.figure is not None and hasattr(self.figure, "dataomni_pca"):
+            return
         if self.busy:
             self._chart_preview_after = self.root.after(300, self._preview_chart)
             return
@@ -1731,7 +1754,7 @@ class DataOmniApp:
         exporter = ReportExporter(self.session, model_result=self.model_panel.result)
         figures = []
         if self.figure is not None:
-            figures.append((self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
+            figures.append((getattr(self.figure, "dataomni_report_name", None) or self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
         if self.missing_panel.figure is not None:
             figures.append(("缺失值诊断矩阵", deepcopy(self.missing_panel.figure)))
         if self.model_panel.result is not None:
@@ -1777,6 +1800,8 @@ class DataOmniApp:
         if self._preview_after is not None: self.root.after_cancel(self._preview_after)
         if self.batch_dialog is not None:self.batch_dialog.close(force=True)
         if self.database_dialog is not None:self.database_dialog.close(force=True)
+        if getattr(self, "pca_dialog", None) is not None and self.pca_dialog.win.winfo_exists():
+            self.pca_dialog.close()
         for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
         if self._settings_frame is not None: self._settings_frame.dispose()

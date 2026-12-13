@@ -637,6 +637,42 @@ def run(report: Path) -> int:
         result["offline_prediction_v140"] = {"four_algorithms_rows": offline_counts, "ui_loaded_rows": 8,
                                              "missing_feature_error": True, "corrupt_file_error": True}
         result["checks"].append("1.4.0 / four joblib pipelines / feature reorder / decoded labels / async fresh XLSX prediction + workbench / missing and corrupt errors")
+        # 1.5.0：真实 PCA 配置按钮后台生成 2D/3D，复用图像与报告接口。
+        from src.core.chart_generator import perform_pca_and_plot
+        app._loaded(data, "PCA frozen Iris")
+        app.open_pca()
+        dialog = app.pca_dialog
+        dialog.color_var.set(data.columns[-1])
+        pca_variances = {}
+        for dimensions in (2, 3):
+            dialog.dimension_var.set(f"{dimensions}D")
+            dialog.generate_button.invoke()
+            assert app.busy
+            wait_v110()
+            fig = app.figure
+            assert fig.dataomni_pca["n_components"] == dimensions
+            ratio = fig.dataomni_pca["explained_variance_ratio"]
+            assert len(ratio) == dimensions and all(value >= 0 for value in ratio)
+            assert "累计方差解释率" in app.status_var.get()
+            if dimensions == 3:
+                assert fig.axes[0].name == "3d" and "主成分3" in fig.axes[0].get_zlabel()
+            for extension in ("png", "jpg", "svg"):
+                save_chart(fig, out / f"v150-pca-{dimensions}d.{extension}", dpi=100)
+            report_exporter = ReportExporter(app.session, chart_paths=[(fig.dataomni_report_name, out / f"v150-pca-{dimensions}d.png")])
+            docx = report_exporter.export(out / f"v150-pca-{dimensions}d.docx")
+            md = report_exporter.export(out / f"v150-pca-{dimensions}d.md")
+            assert len(Document(docx).inline_shapes) == 1
+            assert "方差解释率" in md.read_text(encoding="utf-8")
+            pca_variances[str(dimensions)] = float(ratio.sum())
+        dialog.close()
+        try:
+            perform_pca_and_plot(data, [data.columns[0]])
+            raise AssertionError("one PCA feature accepted")
+        except ValueError as exc:
+            assert "至少需要 2 个数值特征" in str(exc)
+        result["pca_v150"] = {"cumulative_variance": pca_variances, "colored_groups": 3,
+                              "exports": "PNG/JPG/SVG/DOCX/MD", "async_ui": True}
+        result["checks"].append("1.5.0 / StandardScaler PCA / real async 2D-3D controls / colored Iris / explained variance / PNG-JPG-SVG-DOCX-MD")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
