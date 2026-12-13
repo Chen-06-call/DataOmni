@@ -213,6 +213,11 @@ class WordCloudGuiTests(unittest.TestCase):
             self.assertGreater(len(table), 10)
         assert_frame_equal(app.session.current, before)
         app._change_headers(lambda: app.session.rename_headers({"评价文本": "自定文本"}))
+        deadline = __import__("time").monotonic() + 30
+        while app.busy:
+            self.root.update()
+            self.assertLess(__import__("time").monotonic(), deadline)
+            __import__("time").sleep(.01)
         self.assertEqual(app.text_var.get(), "自定文本"); self.assertIsNone(app.text_analysis)
 
     def test_invalid_input_and_worker_failure_restore_buttons(self):

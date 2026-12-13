@@ -3,7 +3,40 @@ from __future__ import annotations
 
 import numpy as np
 import pandas as pd
+import re
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
+
+
+def explode_multivalue_column(df: pd.DataFrame, column: str, delimiter: str = ",",
+                              remove_brackets: bool = True) -> pd.DataFrame:
+    """按分隔符把一列多值文本拆成多行，保持其他列并复制到每个拆分值。
+
+    该函数只操作副本；空值保留为一个空值单元，非文本值按字符串处理，
+    不会把数据中的分隔符猜成别的字符。括号/引号清理只作用于每个单元格外层。
+    """
+    if not isinstance(df, pd.DataFrame) or not isinstance(column, str) or column not in df.columns:
+        raise ValueError("请选择有效的多值字段。")
+    if not isinstance(delimiter, str) or not delimiter:
+        raise ValueError("分隔符不能为空。")
+    if not isinstance(remove_brackets, bool):
+        raise ValueError("remove_brackets 必须是布尔值。")
+
+    def split_value(value):
+        if isinstance(value, (list, tuple)):
+            return list(value) or [np.nan]
+        if pd.isna(value):
+            return [value]
+        text = str(value).strip()
+        if remove_brackets:
+            text = re.sub(r"^[\[\(\{]\s*|\s*[\]\)\}]$", "", text)
+            text = re.sub(r"^(['\"])(.*)\1$", r"\2", text.strip())
+        parts = [part.strip() for part in text.split(delimiter)]
+        return [part.strip(" '\"") for part in parts] if remove_brackets else parts
+
+    result = df.copy(deep=True)
+    result[column] = result[column].map(split_value)
+    result = result.explode(column, ignore_index=True)
+    return result
 
 
 def recommend_missing(frame: pd.DataFrame) -> pd.DataFrame:

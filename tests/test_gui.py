@@ -280,6 +280,7 @@ class GuiTests(unittest.TestCase):
         self.panel.note_var.set("建模说明与导出说明。" * 80)
         records = []
         for geometry in ("1280x840", "1040x700"):
+            self.root.state("normal")
             self.root.geometry(geometry)
             self.root.update()
             x0, y0 = self.root.winfo_rootx(), self.root.winfo_rooty()

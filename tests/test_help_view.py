@@ -181,6 +181,7 @@ class HelpViewTests(unittest.TestCase):
                 self.root = tk.Tk()
                 self.root.report_callback_exception = lambda kind, value, trace: self.errors.append(str(value))
                 self.app = DataOmniApp(self.root, ui_scale=scale)
+            self.root.state("normal")
             self.root.geometry(f"{self.app.px(1040)}x{self.app.px(700)}")
             self.app.open_help()
             self.root.update()

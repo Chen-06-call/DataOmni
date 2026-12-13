@@ -198,10 +198,20 @@ class FieldInteractionTests(unittest.TestCase):
     def test_header_actions_refresh_every_selector_and_table_alignment(self):
         app = self.app
         app._change_headers(lambda: app.session.rename_headers({"age": "自定义年龄"}))
+        deadline = __import__("time").monotonic() + 30
+        while app.busy:
+            self.root.update()
+            self.assertLess(__import__("time").monotonic(), deadline)
+            __import__("time").sleep(.01)
         self.assertIn("自定义年龄", app.model_panel.features.names)
         self.assertIn("自定义年龄", app.viz_features.names)
         self.assertIn("自定义年龄", app.x_combo["values"])
         app.restore_headers()
+        deadline = __import__("time").monotonic() + 30
+        while app.busy:
+            self.root.update()
+            self.assertLess(__import__("time").monotonic(), deadline)
+            __import__("time").sleep(.01)
         self.assertIn("age", app.model_panel.features.names)
         self.assertEqual(str(app.data_tree.column("c0", "anchor")), "e")
         self.assertEqual(str(app.data_tree.column("c3", "anchor")), "w")

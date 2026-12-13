@@ -41,6 +41,7 @@ def run(report: Path) -> int:
         root = tk.Tk()
         app = DataOmniApp(root)
         root.update()
+        assert root.state()=="zoomed"
         app._loaded(data, "frozen smoke")
         app.session.commit(cleaner.remove_duplicates(data), "smoke deduplicate", operation_type="重复值去重")
         app.refresh()
@@ -139,6 +140,7 @@ def run(report: Path) -> int:
         from PIL import ImageGrab
         panel = app.model_panel
         app.tabs.select(app.model_tab)
+        root.state("normal")
         root.geometry(f"{app.px(1440)}x{app.px(900)}")
         panel.task_var.set("聚类")
         cluster = models[-1]
@@ -298,6 +300,7 @@ def run(report: Path) -> int:
         missing_data["高缺失演示列"] = np.nan
         missing_data.loc[:9, "高缺失演示列"] = np.arange(10.)
         app._loaded(missing_data, "Iris 教学缺失注入")
+        root.state("normal")
         root.geometry(f"{app.px(1440)}x{app.px(900)}")
         app.left_notebook.select(app.clean_tab)
         app.diagnose_button.invoke()
@@ -379,6 +382,7 @@ def run(report: Path) -> int:
             dialog = app.batch_dialog
             dialog.replace_confirm.set(True);dialog.sync()
             return dialog
+        root.state("normal")
         root.geometry(f"{app.px(1440)}x{app.px(900)}")
         app.left_notebook.select(app.import_tab)
         dialog = batch_dialog()
@@ -472,10 +476,67 @@ def run(report: Path) -> int:
         result["database_import"]={"sqlite_rows":16,"sqlite_columns":3,"file_unchanged":True,
                                     "sqlalchemy":importlib.metadata.version("sqlalchemy"),"pymysql":importlib.metadata.version("pymysql"),
                                     "mysql_driver_loaded":True,"rsa_key_generated":True,"mysql_live_server":False}
+        # 1.1.0 冻结环境：默认最大化、后台拆分/表头、1000 行保护和全表搜索。
+        def wait_v110():
+            deadline = time.monotonic()+45
+            while app.busy:
+                root.update()
+                assert time.monotonic()<deadline, "1.1.0 worker timeout"
+                time.sleep(.01)
+            root.update()
+        split_data = pd.DataFrame({"id":[1,2], "tags":["['阅读', '旅行']", "运动"]})
+        app._loaded(split_data, "frozen multivalue")
+        app.open_multivalue_dialog()
+        app.split_column_var.set("tags")
+        app.split_confirm_button.invoke()
+        wait_v110()
+        assert app.session.current.tags.tolist()==["阅读", "旅行", "运动"]
+        assert app.session.operation_records[-1]["操作类型"]=="多值字段拆分"
+        app.undo()
+        assert app.session.current.equals(split_data)
+        large = pd.DataFrame({"age": list(range(60000)),
+                              "note": ["教学记录"]*59999+["冻结末行定位"]})
+        large_path = out / "v110-large.csv"
+        large.to_csv(large_path,index=False,encoding="utf-8-sig")
+        root.state("zoomed")
+        root.update()
+        assert root.state()=="zoomed"
+        app.load_path(large_path)
+        assert app.busy
+        wait_v110()
+        assert len(app.session.current)==60000
+        app.translate_headers()
+        wait_v110()
+        assert "年龄" in app.session.current
+        app.restore_headers()
+        wait_v110()
+        assert "age" in app.session.current
+        app.preview_range_var.set("全部")
+        assert len(app.data_tree.get_children())==1000
+        app.preview_range_var.set("自定义")
+        app.preview_custom_var.set("67")
+        assert len(app.data_tree.get_children())==67
+        app._focus_search()
+        app.search_var.set("冻结末行定位")
+        app.search_button.invoke()
+        wait_v110()
+        assert app._search_positions.tolist()==[59999]
+        assert len(app.data_tree.get_children())<=1000
+        selected = app.data_tree.selection()
+        assert selected and "match" in app.data_tree.item(selected[0],"tags")
+        root.state("normal")
+        root.geometry("1440x900")
+        root.update()
+        ImageGrab.grab(window=root.winfo_id()).save(out / "v110-search-highlight.png")
+        result["performance_v110"]={"rows":60000,"preview_cap":1000,"custom_rows":67,
+                                   "last_row_search":60000,"default_maximized":True,"split_undo":True,
+                                   "background_headers":True}
+        result["checks"].append("1.1.0 / maximized / split+undo / 60000 CSV / background headers / capped custom preview / Ctrl+F row 60000")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
         for geometry in ("1440x900", "1120x760", "1040x700"):
+            root.state("normal")
             root.geometry(geometry)
             root.update()
         # 留出一次真实事件循环，确认窗口能够正常启动和关闭。

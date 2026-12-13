@@ -94,20 +94,24 @@ class BatchImportDialog:
         if merge_type=="merge" and not use_index and not on:
             raise ValueError("找不到共有关联键；请选择按索引（行位置）拼接。")
         how=self.how.get() if merge_type=="merge" else "outer"
-        def success(frame):
+        def success(payload):
+            frame, operation = payload
             report=frame.attrs["batch_import_report"]
-            # 所有读取/连接成功后才加载新会话；不伪造一次清洗或额外撤销快照。
-            self.app._loaded(frame,f"批量合并 {report['file_count']} 个文件")
-            self.app.session.history.append(report['summary']+"\n"+"；".join(report['warnings']))
-            self.app.session.operation_records.append(build_operation_record("批量导入与合并",frame.columns,report,None,frame))
-            self.app.refresh()
-            self.app.tabs.select(self.app.preview_tab)
-            self.app.preview_tabs.select(self.app.preview_data_tab)
-            self.close(force=True)
-            return report['summary']+("；"+"；".join(report['warnings']) if report['warnings'] else "")
+            def loaded():
+                self.app.session.history.append(report['summary']+"\n"+"；".join(report['warnings']))
+                self.app.session.operation_records.append(operation)
+                self.app.preview_tabs.select(self.app.preview_data_tab)
+                self.close(force=True)
+                return report['summary']+("；"+"；".join(report['warnings']) if report['warnings'] else "")
+            return self.app._loaded(frame,f"批量合并 {report['file_count']} 个文件",after_load=loaded)
+        def work():
+            frame = batch_import_and_merge(self.inspection["paths"],merge_type,how,on=on,use_index=use_index)
+            report = frame.attrs["batch_import_report"]
+            operation = build_operation_record("批量导入与合并",frame.columns,report,None,frame)
+            return frame, operation
         def failure(exc):
             self.message.set("合并失败，当前数据保留："+str(exc));self.sync()
-        self.app.run_job("批量导入与合并",lambda:batch_import_and_merge(self.inspection['paths'],merge_type,how,on=on,use_index=use_index),success,on_error=failure)
+        self.app.run_job("批量导入与合并",work,success,on_error=failure)
         self.sync()
 
     def close(self,force=False):

@@ -32,6 +32,7 @@ from pandas.api.types import is_numeric_dtype, is_bool_dtype
 import src.core.data_cleaner as cleaner
 from src.core.chart_generator import CHART_TYPES, generate_chart, generate_wordcloud, save_chart
 from src.core.text_analysis import text_columns
+from src.ui.data_preview import MAX_PREVIEW_ROWS, preview_limit, prepare_summary, find_rows
 from src.core.data_session import DataSession
 from src.core.file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
@@ -70,6 +71,14 @@ class DataOmniApp:
         self._layout_after_ids = []
         self.toolbar_buttons = {}
         self.toolbar_images = {}
+        self._settings_frame = None
+        self._optimization_ready = False
+        self._quality_source = None
+        self._prepared_summary = None
+        self._preview_after = None
+        self._search_positions = []
+        self._search_index = -1
+        self._search_keyword = None
         self.session = DataSession()
         self.busy = False
         self.closed = False
@@ -101,8 +110,6 @@ class DataOmniApp:
         self.workbench_frame = WorkbenchFrame(self.root)
         self.workbench_frame.grid(row=0, column=0, sticky="nsew")
         self._build()
-        self.settings_frame = SettingsFrame(self, self.root)
-        self.settings_frame.grid(row=0, column=0, sticky="nsew")
         self.help_frame = HelpFrame(self, self.root)
         self.help_frame.grid(row=0, column=0, sticky="nsew")
         self.current_view = "workbench"
@@ -114,6 +121,68 @@ class DataOmniApp:
         self._sync_controls()
         self.poll_id = self.root.after(80, self._poll)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+        if sys.platform == "win32":
+            self.root.state("zoomed")
+
+    @property
+    def settings_frame(self):
+        # Tk 控件必须在主线程构建；未进入设置时不初始化复杂表单。
+        if self._settings_frame is None:
+            self._settings_frame = SettingsFrame(self, self.root)
+            self._settings_frame.grid(row=0, column=0, sticky="nsew")
+            self._apply_native_theme(self._settings_frame)
+            if self.available_update is not None:
+                info = self.available_update
+                self._settings_frame.active_update = info
+                self._settings_frame.update_message.set(f"发现新版本 v{info.version}\n{info.release_notes[:240]}")
+                self._settings_frame.download_button.grid()
+        return self._settings_frame
+
+    @property
+    def quality_compare_tree(self):
+        self._ensure_optimization()
+        return self._quality_compare_tree
+
+    @property
+    def operation_tree(self):
+        self._ensure_optimization()
+        return self._operation_tree
+
+    def _ensure_optimization(self):
+        if not self._optimization_ready:
+            self._optimization_ready = True
+            self._optimization_loading.destroy()
+            self._build_optimization_tab()
+            self._apply_native_theme(self.optimization_tab)
+        if self.session.current is not None:
+            comparison = self.session.last_quality_comparison
+            if comparison is None and len(self.session.current) <= 5000:
+                comparison = compare_quality(self.session.original, self.session.current)
+            if comparison is not None:
+                self._quality_source = self.session.current
+                self._fill_tree(self._quality_compare_tree, comparison)
+            elif self._quality_source is not self.session.current:
+                self._fill_tree(self._quality_compare_tree, pd.DataFrame(columns=["指标", "清洗前", "清洗后", "变化"]))
+            self._fill_tree(self._operation_tree, records_frame(self.session.operation_records))
+
+    def _optimization_selected(self, _event=None):
+        if self.tabs.select() != str(self.optimization_tab):
+            return
+        if not self._optimization_ready or self._quality_source is not self.session.current:
+            self.status_var.set("Loading · 正在加载辅助优化…")
+            self.root.after_idle(self._load_optimization)
+
+    def _load_optimization(self):
+        if self.closed or self.tabs.select() != str(self.optimization_tab): return
+        self._ensure_optimization()
+        if self.session.current is None or self.busy or self._quality_source is self.session.current: return
+        before, frame = self.session.original, self.session.current
+        def finish(comparison):
+            if self.session.current is frame:
+                self._quality_source = frame
+                self._fill_tree(self._quality_compare_tree, comparison)
+        self.run_job("计算数据质量对比", lambda: compare_quality(before, frame)
+                     if self.session.last_quality_comparison is None else self.session.last_quality_comparison, finish)
 
     def _style(self):
         self.colors = THEMES.get(self.theme_key, THEMES[DEFAULT_THEME])
@@ -229,6 +298,7 @@ class DataOmniApp:
                 if isinstance(widget, ttk.Treeview):
                     widget.tag_configure("odd", background=c["surface"])
                     widget.tag_configure("even", background=c["canvas"])
+                    widget.tag_configure("match", background=c["brand"], foreground=c["selection_fg"])
                     if hasattr(widget, "refresh_guides"): widget.refresh_guides()
             except tk.TclError:
                 pass
@@ -296,6 +366,8 @@ class DataOmniApp:
     def open_settings(self):
         if getattr(self, "active_field_picker", None): self.active_field_picker.close()
         if self.current_view != "settings":
+            self.status_var.set("Loading · 正在加载设置…")
+            self.root.update_idletasks()
             self.settings_frame.enter()
         for tip in self.tooltips:
             tip.hide()
@@ -350,9 +422,10 @@ class DataOmniApp:
         if self.closed:
             return
         self.available_update = info
-        self.settings_frame.active_update = info
-        self.settings_frame.update_message.set(f"发现新版本 v{info.version}\n{info.release_notes[:240]}")
-        self.settings_frame.download_button.grid()
+        if self._settings_frame is not None:
+            self.settings_frame.active_update = info
+            self.settings_frame.update_message.set(f"发现新版本 v{info.version}\n{info.release_notes[:240]}")
+            self.settings_frame.download_button.grid()
         self.update_badge.configure(text=f"● 新版本 v{info.version}")
         self.update_badge.grid()
         if not self.preferences["notify_updates"]:
@@ -571,6 +644,9 @@ class DataOmniApp:
         inline(self._button(field_buttons, "仅选数值", self.select_numeric, rule="data"), padx=8)
 
         self._section(clean_page, "基础清洗")
+        self.multivalue_button = self._button(clean_page, "💥 多值字段拆分", self.open_multivalue_dialog, rule="data")
+        stack(self.multivalue_button, pady=(8, 4))
+        self.add_tooltip(self.multivalue_button, "按指定分隔符把一个单元格中的多个值拆成多行；原始数据保留在会话撤销快照中")
         self.diagnose_button = self._button(clean_page, "🔍 缺失值诊断", lambda: self.guard(self.missing_panel.diagnose), rule="data")
         stack(self.diagnose_button, pady=(8, 4))
         self.missing_var = tk.StringVar(value="均值填充")
@@ -722,9 +798,31 @@ class DataOmniApp:
         preview_heading = ttk.Frame(self.preview_tab)
         preview_heading.grid(row=0, column=0, sticky="ew", pady=(0, px(8)))
         preview_heading.columnconfigure(0, weight=1)
-        ttk.Label(preview_heading, text="前 10 行预览 · 分析使用完整数据", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(preview_heading, text="数据预览 · 分析使用完整数据", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
+        preview_tools = ttk.Frame(preview_heading)
+        preview_tools.grid(row=1, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        ttk.Label(preview_tools, text="预览范围").grid(row=0, column=0, padx=(0, px(5)))
+        self.preview_range_var = tk.StringVar(value="前10行")
+        self.preview_range_combo = ttk.Combobox(preview_tools, textvariable=self.preview_range_var,
+                                                values=["前10行", "前50行", "前100行", "全部", "自定义"],
+                                                state="readonly", width=9)
+        self.preview_range_combo.grid(row=0, column=1)
+        self.preview_custom_var = tk.StringVar(value="200")
+        self.preview_custom_entry = ttk.Entry(preview_tools, textvariable=self.preview_custom_var, width=6)
+        self.preview_custom_entry.grid(row=0, column=2, padx=(px(5), px(10)))
+        ttk.Label(preview_tools, text="行").grid(row=0, column=3, padx=(0, px(10)))
+        ttk.Label(preview_tools, text="查找").grid(row=0, column=4, padx=(0, px(5)))
+        self.search_var = tk.StringVar()
+        self.search_entry = ttk.Entry(preview_tools, textvariable=self.search_var, width=15)
+        self.search_entry.grid(row=0, column=5)
+        self.search_button = ttk.Button(preview_tools, text="查找", command=lambda: self.guard(self.search_global), style="Secondary.TButton")
+        self.search_button.grid(row=0, column=6, padx=(px(5), 0))
+        self.search_entry.bind("<Return>", lambda _event: self.guard(self.search_global))
+        self.add_tooltip(self.search_button, "在当前数据全部行中后台查找关键词，命中后定位并高亮预览行")
+        self.preview_range_var.trace_add("write", lambda *_: self._refresh_preview_only())
+        self.preview_custom_var.trace_add("write", lambda *_: self._refresh_preview_only())
         self.header_actions = ttk.Frame(preview_heading)
-        self.header_actions.grid(row=1, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        self.header_actions.grid(row=2, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
         self.translate_button = self._button(self.header_actions, "一键汉化", self.translate_headers, rule="data")
         inline(self.translate_button, padx=(0, px(6)))
         self.custom_header_button = self._button(self.header_actions, "自定义汉化", self.custom_headers, rule="data")
@@ -758,10 +856,14 @@ class DataOmniApp:
                            relief="flat", padx=px(16), pady=px(16), font=(self.font, -px(14)))
         self.log.grid(row=0, column=0, sticky="nsew")
         self.model_panel = ModelPanel(self, self.model_tab)
-        self._build_optimization_tab()
+        self._optimization_loading = ttk.Label(self.optimization_tab, text="Loading · 首次进入时加载辅助优化…", style="Muted.TLabel", anchor="center")
+        self._optimization_loading.grid(row=0, column=0, sticky="nsew")
+        self.tabs.bind("<<NotebookTabChanged>>", self._optimization_selected, add=True)
         self.missing_tab = ttk.Frame(self.tabs)
         self.tabs.add(self.missing_tab, text="缺失诊断")
         self.missing_panel = MissingPanel(self, self.missing_tab)
+        self._preview_window = None
+        self.root.bind("<Control-f>", lambda _event: self._focus_search(), add=True)
         footer = ttk.Frame(self.workbench_frame, padding=(px(24), px(6)), style="Status.TFrame")
         footer.grid(row=4, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
@@ -798,7 +900,7 @@ class DataOmniApp:
         self._button(heading, "导出清洗日志", self.export_clean_log, rule="log").grid(row=0, column=1, sticky="e")
         quality_holder = ttk.Frame(panel)
         quality_holder.grid(row=1, column=0, sticky="nsew")
-        self.quality_compare_tree = self._tree(quality_holder)
+        self._quality_compare_tree = self._tree(quality_holder)
         log_head = ttk.Frame(panel)
         log_head.grid(row=2, column=0, sticky="ew", pady=(self.px(16), self.px(8)))
         log_head.columnconfigure(0, weight=1)
@@ -806,7 +908,7 @@ class DataOmniApp:
         self._button(log_head, "导出评估结果", self.export_model_metrics, rule="model_result").grid(row=0, column=1, sticky="e")
         log_holder = ttk.Frame(panel)
         log_holder.grid(row=3, column=0, sticky="nsew")
-        self.operation_tree = self._tree(log_holder)
+        self._operation_tree = self._tree(log_holder)
 
     def export_model_metrics(self):
         self.model_panel.export_metrics()
@@ -848,6 +950,7 @@ class DataOmniApp:
         return tree
 
     def _fill_tree(self, tree, frame):
+        frame = frame.head(MAX_PREVIEW_ROWS)
         tree.delete(*tree.get_children())
         ids = [f"c{i}" for i in range(len(frame.columns))]
         tree.configure(columns=ids)
@@ -874,6 +977,117 @@ class DataOmniApp:
             else:
                 tree.empty_state.grid()
 
+    def _preview_status(self, prefix):
+        frame = self.session.current
+        if frame is not None and len(frame) > MAX_PREVIEW_ROWS:
+            return prefix + " | 数据量较大，仅展示前 1000 行，不影响后续计算"
+        return prefix
+
+    def _refresh_preview_only(self):
+        if not hasattr(self, "data_tree") or self.session.current is None: return
+        if self._preview_after is not None:
+            self.root.after_cancel(self._preview_after)
+            self._preview_after = None
+        try:
+            limit = preview_limit(self.preview_range_var.get(), self.preview_custom_var.get())
+        except ValueError as exc:
+            self.preview_custom_entry.state(["invalid"])
+            self.status_var.set(str(exc))
+            return
+        self.preview_custom_entry.state(["!invalid"])
+        self.preview_custom_entry.configure(state="normal" if self.preview_range_var.get() == "自定义" else "disabled")
+        self._preview_window = None
+        self._fill_tree(self.data_tree, self.session.current.head(limit))
+        self.preview_tabs.tab(self.preview_data_tab, text="数据表 · " + self.preview_range_var.get())
+        if hasattr(self, "status_var"):
+            self.status_var.set(self._preview_status(f"预览 {min(limit, len(self.session.current))} 行；计算使用全量数据"))
+
+    def _focus_search(self):
+        self.show_workbench()
+        self.tabs.select(self.preview_tab)
+        self.preview_tabs.select(self.preview_data_tab)
+        self.search_entry.focus_set()
+        self.search_entry.selection_range(0, "end")
+        self.status_var.set("查找当前全部数据；输入关键词后按 Enter，再次查找定位下一个匹配")
+        return "break"
+
+    def search_global(self):
+        if self.session.current is None:
+            raise ValueError("请先导入数据。")
+        keyword = self.search_var.get().strip()
+        if not keyword:
+            raise ValueError("请输入查找关键词。")
+        if keyword == self._search_keyword and len(self._search_positions):
+            return self._show_search_match()
+        frame = self.session.current
+        def finish(positions):
+            self._search_keyword = keyword
+            self._search_positions = positions
+            self._search_index = -1
+            if not len(positions):
+                self._refresh_preview_only()
+                return "查找完成，未找到匹配内容"
+            return self._show_search_match()
+        self.run_job("全局查找 · Loading", lambda: find_rows(frame, keyword), finish)
+
+    def _show_search_match(self):
+        self._search_index = (self._search_index + 1) % len(self._search_positions)
+        position = int(self._search_positions[self._search_index])
+        # 命中可在第 1000 行之后：切换到包含该行的窗口，每次仍不超过 1000 行。
+        start = position // MAX_PREVIEW_ROWS * MAX_PREVIEW_ROWS
+        frame = self.session.current.iloc[start:start + MAX_PREVIEW_ROWS]
+        self._fill_tree(self.data_tree, frame)
+        items = self.data_tree.get_children()
+        self.data_tree.tag_configure("match", background=self.colors["brand"], foreground=self.colors["selection_fg"])
+        for hit in self._search_positions:
+            if start <= hit < start + len(items):
+                self.data_tree.item(items[int(hit)-start], tags=("match",))
+        item = items[position-start]
+        self.data_tree.selection_set(item)
+        self.data_tree.focus(item)
+        self.data_tree.see(item)
+        self.tabs.select(self.preview_tab)
+        self.preview_tabs.select(self.preview_data_tab)
+        self._preview_window = (start, start + len(frame))
+        self.preview_tabs.tab(self.preview_data_tab, text="数据表 · 查找结果")
+        message = f"找到 {len(self._search_positions):,} 行；当前 {self._search_index+1}/{len(self._search_positions)}，原数据第 {position+1:,} 行（窗口 {start+1:,}–{start+len(frame):,}）"
+        self.status_var.set(message)
+        return message
+
+    def open_multivalue_dialog(self):
+        if self.session.current is None: raise ValueError("请先导入数据。")
+        win = tk.Toplevel(self.root)
+        win.title("多值字段拆分")
+        win.transient(self.root)
+        panel = ttk.Frame(win, padding=self.px(24))
+        panel.grid(sticky="nsew")
+        ttk.Label(panel, text="多值字段拆分", style="Section.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(panel, text="每个值拆为一行，其他字段复制保留；可撤销上一步。", style="Muted.TLabel").grid(row=1, column=0, columnspan=2, pady=12)
+        self.split_column_var = tk.StringVar(value=str(self.session.current.columns[0]))
+        self.split_delimiter_var = tk.StringVar(value=",")
+        self.split_brackets_var = tk.BooleanVar(value=True)
+        ttk.Label(panel, text="多值字段").grid(row=2, column=0, sticky="w")
+        ttk.Combobox(panel, textvariable=self.split_column_var, values=list(self.session.current.columns), state="readonly").grid(row=2, column=1, pady=6)
+        ttk.Label(panel, text="分隔符").grid(row=3, column=0, sticky="w")
+        ttk.Entry(panel, textvariable=self.split_delimiter_var).grid(row=3, column=1, pady=6)
+        ttk.Checkbutton(panel, text="去除外层括号及每个值的引号", variable=self.split_brackets_var).grid(row=4, column=0, columnspan=2, pady=10)
+        def accept():
+            if self.busy: return
+            column, delimiter, brackets = self.split_column_var.get(), self.split_delimiter_var.get(), self.split_brackets_var.get()
+            if not delimiter:
+                self.error(ValueError("分隔符不能为空。")); return
+            win.destroy()
+            self._apply("多值字段拆分：" + column,
+                        lambda frame: cleaner.explode_multivalue_column(frame, column, delimiter, brackets),
+                        operation_type="多值字段拆分", fields=[column],
+                        parameters={"分隔符": delimiter, "去除括号/引号": brackets})
+        self.split_confirm_button = ttk.Button(panel, text="确认拆分", command=accept, style="Primary.TButton")
+        self.split_confirm_button.grid(row=5, column=1, sticky="e", pady=(12, 0))
+        ttk.Button(panel, text="取消", command=win.destroy).grid(row=5, column=0, sticky="w", pady=(12, 0))
+        self._apply_native_theme(win)
+        win.grab_set()
+        self.split_window = win
+
     def _sync_controls(self):
         data = self.session.current is not None
         rules = {"always": True, "data": data, "undo": self.session.previous is not None,
@@ -888,6 +1102,11 @@ class DataOmniApp:
                  "bubble": data and self.kind_var.get() == "气泡图",
                  "log": bool(self.session.operation_records),
                  "model_result": self.model_panel.result is not None if hasattr(self, "model_panel") else False}
+        if hasattr(self, "search_button"):
+            for widget in (self.search_button, self.search_entry):
+                widget.configure(state="disabled" if self.busy or not data else "normal")
+            self.preview_range_combo.configure(state="disabled" if self.busy else "readonly")
+            self.preview_custom_entry.configure(state="disabled" if self.busy or self.preview_range_var.get() != "自定义" else "normal")
         for widget, rule, normal in self.controls:
             widget.configure(state=normal if rules.get(rule, False) and not self.busy else "disabled")
         if hasattr(self, "viz_features"):
@@ -931,8 +1150,13 @@ class DataOmniApp:
                 if not ok:
                     raise payload
                 # 新入口可返回完整成功摘要；旧回调返回 None 时维持原完成文案。
+                previous_status = self.status_var.get()
                 completion = callback(payload)
-                self.status_var.set(completion if isinstance(completion, str) else label + "完成")
+                if not self.busy:
+                    if isinstance(completion, str):
+                        self.status_var.set(completion)
+                    elif self.status_var.get() == previous_status:
+                        self.status_var.set(self._preview_status(label + "完成"))
             except Exception as exc:
                 # 失败状态也在主线程提交，原有调用无需提供额外回调。
                 if error_callback is not None:
@@ -987,6 +1211,13 @@ class DataOmniApp:
         frame = self.session.current
         if frame is None:
             return
+        # 兼容第三方入口/撤销后直接刷新；大表不能回退到主线程全量统计。
+        if len(frame) > 5000 and self._prepared_summary is None:
+            def ready(summary):
+                self._prepared_summary = summary
+                self.refresh()
+            self.run_job("刷新数据概览 · Loading", lambda: prepare_summary(frame), ready)
+            return
         if hasattr(self, "missing_panel"): self.missing_panel.invalidate()
         # Listbox 在 disabled 状态下连程序插入也忽略；提交成功后先恢复状态再刷新。
         self._sync_controls()
@@ -1001,16 +1232,18 @@ class DataOmniApp:
             self.select_numeric()
             if not self.fields.curselection():
                 self.fields.selection_set(0)
-        self._fill_tree(self.data_tree, frame.head(10))
-        stats = summarize_data(frame)
-        stats["缺失率"] = stats["缺失率"].map(lambda v: f"{v:.1%}")
+        self._search_positions = []
+        self._search_keyword = None
+        self._preview_window = None
+        self._refresh_preview_only()
+        stats, missing, missing_rows = self._prepared_summary or prepare_summary(frame)
+        self._prepared_summary = None
         self._fill_tree(self.schema_tree, stats)
-        missing = int(frame.isna().sum().sum())
         total = frame.size
         ratio = missing / total if total else 0
         self.summary_var.set(f"{len(frame):,} 行 × {len(frame.columns)} 字段   |   缺失 {missing:,} 项")
         source = Path(self.session.source).name
-        self.quality_var.set(f"{source[:52]}  |  缺失比例 {ratio:.1%}  |  含缺失行 {int(frame.isna().any(axis=1).sum())}")
+        self.quality_var.set(f"{source[:52]}  |  缺失比例 {ratio:.1%}  |  含缺失行 {missing_rows}")
         self.quality_bar["value"] = ratio * 100
         cols = list(frame.columns)
         numeric = [c for c in cols if is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c])]
@@ -1030,25 +1263,46 @@ class DataOmniApp:
         self.log.delete("1.0", "end")
         self.log.insert("end", "\n\n".join(self.session.history))
         self.log.configure(state="disabled")
-        comparison = self.session.last_quality_comparison
-        if comparison is None:
-            comparison = compare_quality(self.session.original, frame)
-        self._fill_tree(self.quality_compare_tree, comparison)
-        self._fill_tree(self.operation_tree, records_frame(self.session.operation_records))
+        if self._optimization_ready:
+            self._ensure_optimization()
         self._discard_chart()
         self._update_chart_fields()
         if hasattr(self, "model_panel"):
             self.model_panel.refresh()
         self._sync_controls()
 
-    def _loaded(self, frame, source):
+    def _loaded(self, frame, source, after_load=None):
         self.end_tutorial()
+        def present(summary=None):
+            if after_load is not None:
+                completion = after_load()
+            else:
+                completion = "导入数据完成"
+            self._prepared_summary = summary
+            self.refresh()
+            self.tabs.select(self.preview_tab)
+            return self._preview_status(completion)
+        if len(frame) > 5000:
+            def work():
+                self.session.load(frame, source)
+                return prepare_summary(self.session.current)
+            self.run_job("整理数据与缺失概览 · Loading", work, present)
+            return
         self.session.load(frame, source)
-        self.refresh()
-        self.tabs.select(self.preview_tab)
+        return present()
 
     def load_path(self, path, sheet_name=0):
-        self.run_job("导入数据", lambda: read_file(path, sheet_name=sheet_name), lambda f: self._loaded(f, str(path)))
+        def work():
+            frame = read_file(path, sheet_name=sheet_name)
+            self.session.load(frame, str(path))
+            return prepare_summary(self.session.current)
+        def finish(summary):
+            self.end_tutorial()
+            self._prepared_summary = summary
+            self.refresh()
+            self.tabs.select(self.preview_tab)
+            return self._preview_status("导入数据完成")
+        self.run_job("导入数据 · Loading", work, finish)
 
     def import_file(self):
         path = filedialog.askopenfilename(parent=self.root, title="打开本地表格", filetypes=[("数据文件", "*.csv *.xlsx *.xls"), ("CSV", "*.csv"), ("Excel", "*.xlsx *.xls")])
@@ -1105,10 +1359,15 @@ class DataOmniApp:
 
     def _apply(self, label, operation, *, operation_type=None, fields=(), parameters=None):
         frame = self.session.current
-        def success(result):
+        def work():
+            result = operation(frame)
             self.session.commit(result, label, operation_type=operation_type, fields=fields, parameters=parameters)
+            return prepare_summary(self.session.current)
+        def success(summary):
+            self._prepared_summary = summary
             self.refresh()
-        self.run_job(label, lambda: operation(frame), success)
+            return self._preview_status(label + "完成")
+        self.run_job(label, work, success)
 
     def clean_missing(self):
         def action():
@@ -1153,25 +1412,43 @@ class DataOmniApp:
             cols, name = self._selected(), self.encode_var.get()
             if name == "标签编码":
                 frame = self.session.current
-                def success(pair):
-                    result, mapping = pair
+                def work():
+                    result, mapping = cleaner.label_encode(frame, cols)
                     self.session.commit(result, f"标签编码：{mapping!r}；缺失值编码为 -1",
                                         operation_type="数据标准化/编码", fields=cols,
                                         parameters={"方式": name, "映射": mapping, "缺失值编码": -1})
+                    return prepare_summary(self.session.current)
+                def success(summary):
+                    self._prepared_summary = summary
                     self.refresh()
-                self.run_job("标签编码", lambda: cleaner.label_encode(frame, cols), success)
+                self.run_job("标签编码", work, success)
             else:
                 fn = cleaner.normalize_data if name.startswith("归一化") else cleaner.one_hot_encode
                 self._apply(name + "：" + ", ".join(cols), lambda f: fn(f, cols),
                             operation_type="数据标准化/编码", fields=cols, parameters={"方式": name})
         self.guard(action)
 
+    def _restore_data(self, operation, label):
+        if self.session.current is not None and len(self.session.current) > 5000:
+            def work():
+                operation()
+                return prepare_summary(self.session.current)
+            def finish(summary):
+                self._prepared_summary = summary
+                self.refresh()
+                return self._preview_status(label)
+            self.run_job(label, work, finish)
+        else:
+            operation()
+            self.refresh()
+            self.status_var.set(label)
+
     def undo(self):
-        self.guard(lambda: (self.session.undo(), self.refresh(), self.status_var.set("已撤销上一步")))
+        self.guard(lambda: self._restore_data(self.session.undo, "已撤销上一步"))
 
     def reset(self):
         if messagebox.askyesno("恢复导入数据", "恢复为本次导入时的原始数据？当前清洗结果可通过撤销找回。", parent=self.root):
-            self.guard(lambda: (self.session.reset(), self.refresh(), self.status_var.set("已恢复导入数据")))
+            self.guard(lambda: self._restore_data(self.session.reset, "已恢复导入数据"))
 
     def draw_chart(self):
         self.guard(lambda: self._render_chart(select_tab=True))
@@ -1245,21 +1522,26 @@ class DataOmniApp:
         target = self.model_panel.target_var.get()
         features = self.model_panel.features.selected()
         viz = self.viz_features.selected()
-        mapping = operation()
-        if not mapping:
-            self.status_var.set("没有需要变更的表头；未知字段保留原名")
-            return
-        for variable in (self.x_var, self.y_var, self.size_var, self.hue_var, self.text_var):
-            variable.set(mapping.get(variable.get(), variable.get()))
-        self.model_panel.target_var.set(mapping.get(target, target))
-        self.refresh()
-        for widget, names in ((self.fields, selected), (self.model_panel.features, features), (self.viz_features, viz)):
-            chosen = {mapping.get(n, n) for n in names}
-            widget.selection_clear(0, "end")
-            for i, name in enumerate(self.session.current.columns):
-                if name in chosen: widget.selection_set(i)
-        self.model_panel._exclude_target()
-        self.status_var.set(f"已更新 {len(mapping)} 个表头；数据值保留，旧分析已清除，请重新绘图/建模")
+        def work():
+            mapping = operation()
+            return mapping, prepare_summary(self.session.current) if mapping else None
+        def finish(payload):
+            mapping, summary = payload
+            if not mapping:
+                return "没有需要变更的表头；未知字段保留原名"
+            for variable in (self.x_var, self.y_var, self.size_var, self.hue_var, self.text_var):
+                variable.set(mapping.get(variable.get(), variable.get()))
+            self.model_panel.target_var.set(mapping.get(target, target))
+            self._prepared_summary = summary
+            self.refresh()
+            for widget, names in ((self.fields, selected), (self.model_panel.features, features), (self.viz_features, viz)):
+                chosen = {mapping.get(n, n) for n in names}
+                widget.selection_clear(0, "end")
+                for i, name in enumerate(self.session.current.columns):
+                    if name in chosen: widget.selection_set(i)
+            self.model_panel._exclude_target()
+            return f"已更新 {len(mapping)} 个表头；数据值保留，旧分析已清除，请重新绘图/建模"
+        self.run_job("更新表头 · Loading", work, finish)
 
     def translate_headers(self):
         self.guard(lambda: self._change_headers(self.session.translate_headers))
@@ -1297,7 +1579,8 @@ class DataOmniApp:
             if self.busy: return
             # 保留失败时的编辑窗口，用户可以修正后再次保存。
             old = next((c for c in columns if str(c) == selected.get()), selected.get())
-            self._change_headers(lambda: self.session.rename_headers({old: value.get()}))
+            new_name = value.get()
+            self._change_headers(lambda: self.session.rename_headers({old: new_name}))
             win.destroy()
         ttk.Button(panel, text="保存字段名", command=lambda: self.guard(accept), style="Primary.TButton").grid(row=3, column=0, columnspan=2, sticky="ew")
         self._apply_native_theme(win)
@@ -1465,11 +1748,12 @@ class DataOmniApp:
         if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
+        if self._preview_after is not None: self.root.after_cancel(self._preview_after)
         if self.batch_dialog is not None:self.batch_dialog.close(force=True)
         if self.database_dialog is not None:self.database_dialog.close(force=True)
         for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
-        self.settings_frame.dispose()
+        if self._settings_frame is not None: self._settings_frame.dispose()
         # 窗口创建后立即退出时，尚未执行的表单绑定也必须在解释器销毁前取消。
         for owner, after_id in self._layout_after_ids:
             owner.after_cancel(after_id)

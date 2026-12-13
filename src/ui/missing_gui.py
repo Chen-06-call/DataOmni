@@ -9,6 +9,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from src.core.data_cleaner import recommend_missing, apply_missing_recommendations
 from src.core.chart_generator import generate_missing_matrix, save_chart
 from src.ui.ui_widgets import chart_toolbar
+from src.ui.data_preview import prepare_summary
 
 
 class MissingPanel:
@@ -90,20 +91,20 @@ class MissingPanel:
             self.message.set("没有可自动采纳的建议；人工处理项请自行确认。")
             return
         source = self.source
-        snapshot = source.copy(deep=True)
         plan = self.plan.copy(deep=True)
         def work():
-            data = apply_missing_recommendations(snapshot)
-            return data, self.calculate(data)
-        def success(result):
-            data, pair = result
-            if self.app.session.current is not source:
-                pair[1].clear(); return
+            data = apply_missing_recommendations(source)
+            pair = self.calculate(data)
             adopted = plan[plan["策略"].isin(["drop_column", "mean", "median", "mode"])]
             self.app.session.commit(data, "智能缺失清洗：采纳全部可执行推荐", operation_type="智能缺失清洗",
                                     fields=adopted["字段"].tolist(),
                                     parameters={"规则": "缺失率>60%删列；|偏度|>1或样本不足用中位数；其他数值均值；文本众数",
                                                 "操作": adopted[["字段", "推荐操作", "填充值"]].to_dict("records")})
+            return pair, prepare_summary(self.app.session.current)
+        def success(result):
+            pair, summary = result
+            # 概览与采纳在同一任务完成，避免 refresh 另开任务后清掉刚显示的诊断图。
+            self.app._prepared_summary = summary
             self.app.refresh()
             self.present(pair, self.app.session.current)
             self.message.set("已采纳并重新诊断；作为一步清洗记录，可点击顶部撤销。人工处理项保持不变。")

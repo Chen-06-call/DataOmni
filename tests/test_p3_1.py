@@ -235,6 +235,11 @@ class P3GuiTests(unittest.TestCase):
         self.assertLessEqual(self.app.bubble_options.winfo_rooty()+self.app.bubble_options.winfo_height(),
                              self.app.palette_row.winfo_rooty())
         self.app.translate_button.invoke()
+        deadline = time.monotonic() + 30
+        while self.app.busy:
+            self.root.update()
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.01)
         self.root.update()
         self.assertEqual(self.app.x_var.get(), "年龄")
         self.assertEqual(self.app.y_var.get(), "收入")

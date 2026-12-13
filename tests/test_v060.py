@@ -196,6 +196,7 @@ class ClusterProfileGuiTests(unittest.TestCase):
         self.assertEqual(self.app.status_var.get(),"生成聚类群体画像完成")
         self.app.tabs.select(self.app.model_tab)
         for geometry in ("1040x700","1440x900","1920x1080"):
+            self.root.state("normal")
             self.root.geometry(geometry);self.root.update()
             button=self.panel.profile_button
             self.assertTrue(button.winfo_ismapped())

@@ -24,6 +24,8 @@ class ModernUiTests(unittest.TestCase):
         self.pref_patch = patch("src.ui.main_gui.load_theme", return_value="ibm_light")
         self.pref_patch.start()
         self.app = DataOmniApp(self.root, ui_scale=1)
+        self.root.state("normal")
+        self.root.geometry("1280x840")
         self.root.update()
 
     def tearDown(self):
@@ -43,6 +45,7 @@ class ModernUiTests(unittest.TestCase):
     def test_grid_resizes_without_growing_sidebar(self):
         widths = []
         for geometry in ("1040x700", "1440x900", "1920x1080"):
+            self.root.state("normal")
             self.root.geometry(geometry)
             self.root.update()
             self.assertEqual(self.app.left_outer.winfo_width(), 344)
@@ -61,6 +64,7 @@ class ModernUiTests(unittest.TestCase):
         for ident in self.app.data_tree["columns"]:
             self.assertTrue(self.app.data_tree.column(ident, "stretch"))
         first = self.app.data_tree.column("c0", "width")
+        self.root.state("normal")
         self.root.geometry("1920x1080")
         self.root.update()
         self.assertGreater(self.app.data_tree.column("c0", "width"), first)
@@ -99,6 +103,7 @@ class ModernUiTests(unittest.TestCase):
         for scale in (1.25, 1.5):
             self.root = tk.Tk()
             self.app = DataOmniApp(self.root, ui_scale=scale)
+            self.root.state("normal")
             self.root.geometry(f"{self.app.px(1040)}x{self.app.px(700)}")
             self.app.tabs.select(self.app.model_tab)
             self.root.update()
@@ -128,6 +133,7 @@ class ModernUiTests(unittest.TestCase):
         self.app.draw_chart()
         sizes = []
         for geometry in ("1040x700", "1920x1080"):
+            self.root.state("normal")
             self.root.geometry(geometry)
             self.root.update()
             canvas = self.app.canvas.get_tk_widget()

@@ -180,6 +180,7 @@ class SettingsViewTests(unittest.TestCase):
                 self.app.close()
                 self.root = tk.Tk()
                 self.app = DataOmniApp(self.root, ui_scale=scale)
+            self.root.state("normal")
             self.root.geometry(f"{self.app.px(1040)}x{self.app.px(700)}")
             self.app.open_settings()
             self.root.update()

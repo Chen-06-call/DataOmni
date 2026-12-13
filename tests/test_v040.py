@@ -213,6 +213,7 @@ class ComparisonGuiTests(unittest.TestCase):
         self.app._loaded(load_iris(as_frame=True).frame, "Iris")
         self.app.tabs.select(self.app.model_tab); panel.mode_var.set("多模型对比")
         for geometry in ("1040x700", "1120x760", "1440x900", "1920x1080"):
+            self.root.state("normal")
             self.root.geometry(geometry); self.root.update()
             self.assertGreaterEqual(panel.features.winfo_height(), 50)
             for widget in (panel.mode_combo, panel.algorithm_checks, panel.features, panel.start_button, panel.result_canvas):
@@ -228,6 +229,7 @@ class ComparisonGuiTests(unittest.TestCase):
             self.app._loaded(load_iris(as_frame=True).frame, "Iris")
             panel = self.app.model_panel; self.app.tabs.select(self.app.model_tab)
             panel.mode_var.set("多模型对比")
+            self.root.state("normal")
             self.root.geometry(f"{self.app.px(1040)}x{self.app.px(700)}"); self.root.update()
             self.assertGreaterEqual(panel.features.winfo_height(), self.app.px(50))
 

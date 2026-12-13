@@ -46,15 +46,18 @@ def build_operation_record(operation_type: str, fields: Iterable[str] | str, par
         param_text = json.dumps(parameters, ensure_ascii=False, sort_keys=True, default=str)
     except TypeError:
         param_text = str(parameters)
+    # 日志仅需要规模和缺失数，不能为四个字段反复触发整表 duplicated。
+    before_missing = int(before.isna().sum().sum()) if before is not None else 0
+    after_missing = int(after.isna().sum().sum()) if after is not None else 0
     return {
         "时间": timestamp or datetime.now().astimezone().isoformat(timespec="seconds"),
         "操作类型": operation_type,
         "字段": field_text,
         "参数": param_text,
-        "清洗前行数": summarize_quality(before)["行数"],
-        "清洗后行数": summarize_quality(after)["行数"],
-        "清洗前缺失值": summarize_quality(before)["缺失值数量"],
-        "清洗后缺失值": summarize_quality(after)["缺失值数量"],
+        "清洗前行数": len(before) if before is not None else 0,
+        "清洗后行数": len(after) if after is not None else 0,
+        "清洗前缺失值": before_missing,
+        "清洗后缺失值": after_missing,
     }
 
 

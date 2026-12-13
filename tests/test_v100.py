@@ -219,6 +219,7 @@ class DatabaseGuiTests(unittest.TestCase):
         for scale in (1,1.25,1.5):
             if scale!=1:
                 self.app.close();self.root=tk.Tk();self.app=DataOmniApp(self.root,ui_scale=scale)
+            self.root.state("normal")
             self.root.geometry(f'{self.app.px(1040)}x{self.app.px(700)}')
             dialog=self.open()
             for kind in ('SQLite','MySQL'):

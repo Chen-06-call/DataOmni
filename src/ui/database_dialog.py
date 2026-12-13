@@ -116,18 +116,23 @@ class DatabaseDialog:
         if not self.replace_confirm.get():raise DatabaseConnectionError("请先确认替换当前分析。")
         connector,table=self.connector,self.table.get()
         source=connector.source_label(table)
-        def success(frame):
+        def work():
+            frame = connector.read_table(table)
             record={"数据库类型":connector.database_type,"数据表":table,"行数":len(frame),"列数":len(frame.columns)}
-            self.app._loaded(frame,source)
+            return frame, build_operation_record("数据库导入",frame.columns,record,None,frame)
+        def success(payload):
+            frame, operation = payload
             summary=f"数据库导入成功：{len(frame):,} 行 × {len(frame.columns)} 列（{table}）"
-            self.app.session.history.append(summary)
-            self.app.session.operation_records.append(build_operation_record("数据库导入",frame.columns,record,None,frame))
-            self.app.refresh();self.app.tabs.select(self.app.preview_tab);self.app.preview_tabs.select(self.app.preview_data_tab)
-            self.close(force=True)
-            return summary
+            def loaded():
+                self.app.session.history.append(summary)
+                self.app.session.operation_records.append(operation)
+                self.app.preview_tabs.select(self.app.preview_data_tab)
+                self.close(force=True)
+                return summary
+            return self.app._loaded(frame,source,after_load=loaded)
         def error(exc):
             self.message.set(str(exc));self.sync()
-        self.app.run_job("读取数据库表",lambda:connector.read_table(table),success,on_error=error);self.sync()
+        self.app.run_job("读取数据库表",work,success,on_error=error);self.sync()
 
     def close(self,force=False):
         if self.app.busy and not force:return
