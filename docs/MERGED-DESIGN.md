@@ -111,3 +111,7 @@ ModelResult 附加原始 class_labels，不改变既有指标和图表；保存�
 ## 1.5.0 PCA 降维
 
 独立 PcaDialog 懒创建于可视化入口，不改变 CHART_TYPES 与旧图参数。perform_pca_and_plot 只读输入：位置掩码处理有效样本，StandardScaler 后 PCA，返回 Figure 和解释率；Figure 附带投影快照、样本位置和报告标题。配置先在主线程读出，run_job 后台计算/绘图，主线程 _present_chart 提交；普通实时预览不得覆盖 PCA。高清保存和报告复用已有 Figure 快照路径。3D 随 Matplotlib mplot3d 收集，无新依赖。
+
+## 1.6.0 组合叠加与双图对比
+
+CHART_TYPES 注册 combo/subplots；generate_chart 按显式 primary/secondary 配置分派，旧图无需新参数。composite_charts 隔离纯聚合与指定 Axes 绘图，chart_generator 重导出窄接口。每组内部角色字段避免用户同名字段冲突；聚合与缺失口径附于 Figure。CompositeDialog 在用户点击配置后懒创建，读取 Tk 参数后 run_job 后台生成，主线程 _present_chart；普通防抖不得覆盖独立配置图。Figure 同时承载双轴/Colorbar 或 1×2 子图，导出和报告复用原快照路径。旧普通图表汇总补充 max/min，历史旧 24 图测试锁定旧集合，新图由独立测试覆盖，不删除旧断言。

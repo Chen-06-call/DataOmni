@@ -14,8 +14,8 @@ MULTI_KINDS = {"heatmap", "pairplot", "radar"}
 def generate_extended(frame, kind, x, y, *, size, hue, features, aggregation, palette, color, colors,
                       title, xlabel, ylabel, top_n):
     from src.core.chart_generator import _numeric, _colors
-    if aggregation not in {"mean", "sum", "median", "count"}:
-        raise ValueError("汇总方式支持 mean、sum、median、count。")
+    if aggregation not in {"mean", "sum", "median", "count", "max", "min"}:
+        raise ValueError("汇总方式支持 mean、sum、median、count、max、min。")
     if color is not None:
         to_rgba(color)
     cs = lambda n: _colors(palette, n, colors)

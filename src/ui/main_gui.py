@@ -326,6 +326,8 @@ class DataOmniApp:
         if hasattr(self, "missing_panel"): self.missing_panel.apply_theme()
         if getattr(self, "pca_dialog", None) is not None and self.pca_dialog.win.winfo_exists():
             self.pca_dialog.apply_theme()
+        if getattr(self, "composite_dialog", None) is not None and self.composite_dialog.win.winfo_exists():
+            self._apply_native_theme(self.composite_dialog.win)
         self.preview_interactions.apply_theme()
         self._refresh_icons()
 
@@ -364,6 +366,8 @@ class DataOmniApp:
                     text.set_color(c["ink"])
             for spine in axis.spines.values():
                 spine.set_color(c["border"])
+            for text in axis.texts:
+                if text.get_gid() == "dataomni-bar-label": text.set_color(c["ink"])
             legend = axis.get_legend()
             if legend is not None:
                 legend.get_frame().set_facecolor(c["surface"])
@@ -690,6 +694,11 @@ class DataOmniApp:
         stack(self.kind_combo, pady=8)
         self.pca_button = self._button(viz_page, "🧬 PCA 降维分析", self.open_pca, rule="data")
         stack(self.pca_button, pady=(0, 6))
+        self.composite_options = ttk.Frame(viz_page)
+        stack(self.composite_options, pady=(0, 6))
+        stack(ttk.Label(self.composite_options, text="分别配置两张图的类型、字段与聚合方式。", style="Muted.TLabel", wraplength=px(280)))
+        self.composite_button = self._button(self.composite_options, "配置主图 / 副图", self.open_composite, rule="data")
+        stack(self.composite_button, pady=4)
         self.text_var, self.max_words_var, self.word_background_var = tk.StringVar(), tk.StringVar(value="200"), tk.StringVar(value="white")
         self.word_options = ttk.Frame(viz_page)
         stack(self.word_options, pady=(2, 6))
@@ -746,7 +755,7 @@ class DataOmniApp:
         stack(self.viz_features)
         self.aggregation_var = tk.StringVar(value="mean")
         self.aggregation_label = stack(ttk.Label(viz_page, text="数值汇总（Y 留空按记录数）", style="Muted.TLabel"))
-        self.aggregation_combo = self._combo(viz_page, self.aggregation_var, ["mean", "sum", "median", "count"], rule="aggregate")
+        self.aggregation_combo = self._combo(viz_page, self.aggregation_var, ["mean", "sum", "median", "count", "max", "min"], rule="aggregate")
         stack(self.aggregation_combo, pady=2)
         self.aggregation_var.trace_add("write", lambda *_: self._schedule_chart_preview())
         self.kind_var.trace_add("write", self._chart_kind_changed)
@@ -1481,6 +1490,15 @@ class DataOmniApp:
         if messagebox.askyesno("恢复导入数据", "恢复为本次导入时的原始数据？当前清洗结果可通过撤销找回。", parent=self.root):
             self.guard(lambda: self._restore_data(self.session.reset, "已恢复导入数据"))
 
+    def open_composite(self):
+        if self.session.current is None: raise ValueError("请先导入数据。")
+        from src.ui.composite_dialog import CompositeDialog
+        kind = CHART_TYPES[self.kind_var.get()]
+        if kind not in {"combo", "subplots"}: raise ValueError("请先选择组合叠加图或双图对比拼图。")
+        previous = getattr(self, "composite_dialog", None)
+        if previous is not None and previous.win.winfo_exists(): previous.close()
+        self.composite_dialog = CompositeDialog(self, kind)
+
     def open_pca(self):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
@@ -1510,6 +1528,9 @@ class DataOmniApp:
             frame = self.session.current
             columns = list(frame.columns) if frame is not None else []
             multi = kind in MULTI_KINDS
+            composite = kind in {"combo", "subplots"}
+            self.composite_options.grid() if composite else self.composite_options.grid_remove()
+            self.composite_button.configure(text="配置主图 / 副图" if kind == "combo" else "配置左侧 / 右侧图表")
             words = kind == "wordcloud"
             available = text_columns(frame)
             self.kind_combo.set_reasons({"词云图 (Word Cloud)": "当前数据没有 object/string 文本列，词云暂不可用"} if not available else {}, choose=False)
@@ -1521,7 +1542,7 @@ class DataOmniApp:
             for widget in self.axis_style_widgets:
                 widget.grid_remove() if words else widget.grid()
             for widget in (self.x_field_label, self.x_combo):
-                widget.grid_remove() if multi or words else widget.grid()
+                widget.grid_remove() if multi or words or composite else widget.grid()
             for widget in (self.y_field_label, self.y_combo):
                 widget.grid() if kind in Y_KINDS else widget.grid_remove()
             self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar"} else "X / 数值字段")
@@ -1641,6 +1662,9 @@ class DataOmniApp:
     def _render_chart(self, *, select_tab=False):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
+        if CHART_TYPES[self.kind_var.get()] in {"combo", "subplots"}:
+            if select_tab: self.open_composite()
+            return
         if CHART_TYPES[self.kind_var.get()] == "wordcloud":
             if self.text_var.get() not in text_columns(self.session.current): raise ValueError("请先选择有效的文本字段。")
             try: maximum = int(self.max_words_var.get())
@@ -1693,7 +1717,7 @@ class DataOmniApp:
     def _schedule_chart_preview(self):
         if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
             return
-        if hasattr(self.figure, "dataomni_pca"):
+        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite"):
             # 独立 PCA 配置的计算结果不能被普通图表参数防抖回调覆盖。
             return
         if self._chart_preview_after is not None:
@@ -1702,7 +1726,7 @@ class DataOmniApp:
 
     def _preview_chart(self):
         self._chart_preview_after = None
-        if self.figure is not None and hasattr(self.figure, "dataomni_pca"):
+        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite")):
             return
         if self.busy:
             self._chart_preview_after = self.root.after(300, self._preview_chart)
@@ -1802,6 +1826,8 @@ class DataOmniApp:
         if self.database_dialog is not None:self.database_dialog.close(force=True)
         if getattr(self, "pca_dialog", None) is not None and self.pca_dialog.win.winfo_exists():
             self.pca_dialog.close()
+        if getattr(self, "composite_dialog", None) is not None and self.composite_dialog.win.winfo_exists():
+            self.composite_dialog.close()
         for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
         if self._settings_frame is not None: self._settings_frame.dispose()

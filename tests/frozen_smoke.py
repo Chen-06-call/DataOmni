@@ -97,7 +97,7 @@ def run(report: Path) -> int:
         extended_data = advanced.assign(score=[1., 3., 2., 5., 4., 6.])
         old_kinds = {"pie", "bar", "hist", "box", "scatter", "violin", "bubble"}
         for label, kind in CHART_TYPES.items():
-            if kind in old_kinds | {"wordcloud"}: continue
+            if kind in old_kinds | {"wordcloud", "combo", "subplots"}: continue
             figure = generate_chart(extended_data, kind, "category" if kind in CATEGORY_X else "age",
                                     "income" if kind in Y_KINDS else None,
                                     features=["age", "income", "score"],
@@ -673,6 +673,40 @@ def run(report: Path) -> int:
         result["pca_v150"] = {"cumulative_variance": pca_variances, "colored_groups": 3,
                               "exports": "PNG/JPG/SVG/DOCX/MD", "async_ui": True}
         result["checks"].append("1.5.0 / StandardScaler PCA / real async 2D-3D controls / colored Iris / explained variance / PNG-JPG-SVG-DOCX-MD")
+        # 1.6.0：组合双轴/Colorbar/均值与真实 1×2 标签图，后台生成后走同一导出链。
+        columns = list(data.columns)
+        app.chart_title_var.set("")
+        app.kind_var.set("组合叠加图")
+        app.open_composite()
+        dialog = app.composite_dialog
+        dialog.left.x.set(columns[0]); dialog.left.y.set(columns[2]); dialog.left.color.set(columns[3])
+        dialog.right.x.set(columns[0]); dialog.right.y.set(columns[1]); dialog.mean_line.set(True)
+        dialog.generate_button.invoke(); assert app.busy; wait_v110()
+        assert len(app.figure.axes) == 3
+        assert len(app.figure.dataomni_composite["means"]) == 2
+        assert len(app.figure.legends[0].get_texts()) == 4
+        for ext in ("png", "jpg", "svg"):
+            save_chart(app.figure, out / f"v160-combo.{ext}", dpi=100)
+        dialog.close()
+        app.kind_var.set("双图对比拼图"); app.open_composite(); dialog = app.composite_dialog
+        dialog.left.x.set(columns[-1]); dialog.left.y.set("")
+        dialog.right.x.set(columns[-1]); dialog.right.y.set(columns[2]); dialog.right.aggregation.set("平均值")
+        dialog.share_x.set(True); dialog.generate_button.invoke(); wait_v110()
+        fig = app.figure
+        assert len(fig.axes) == 2
+        assert fig.dataomni_composite["left"].value.tolist() == [50, 50, 50]
+        assert sum(len(ax.texts) for ax in fig.axes) == 6
+        assert fig.axes[0].get_shared_x_axes().joined(*fig.axes)
+        for ext in ("png", "jpg", "svg"):
+            save_chart(fig, out / f"v160-subplots.{ext}", dpi=100)
+        exporter = ReportExporter(app.session, chart_paths=[(fig.dataomni_report_name, out / "v160-subplots.png")])
+        word = exporter.export(out / "v160-subplots.docx"); md = exporter.export(out / "v160-subplots.md")
+        assert len(Document(word).inline_shapes) == 1 and "双图对比拼图" in md.read_text(encoding="utf-8")
+        dialog.close()
+        result["composite_v160"] = {"combo_axes": 3, "colorbar": True, "mean_lines": 2,
+                                   "subplot_axes": 2, "bar_labels": 6, "counts": [50, 50, 50],
+                                   "async_ui": True, "exports": "PNG/JPG/SVG/DOCX/MD"}
+        result["checks"].append("1.6.0 / grouped aggregation / async combo scatter-line + twinY + means + Colorbar / 1x2 count-mean bar labels / PNG-JPG-SVG-DOCX-MD")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

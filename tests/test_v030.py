@@ -27,10 +27,11 @@ def example():
 class ExtendedChartTests(unittest.TestCase):
     def test_all_24_charts_render_and_input_unchanged(self):
         data = example(); before = data.copy(deep=True)
-        self.assertEqual(len([kind for kind in CHART_TYPES.values() if kind != "wordcloud"]), 24)
+        legacy = {name: kind for name, kind in CHART_TYPES.items() if kind not in {"wordcloud", "combo", "subplots"}}
+        self.assertEqual(len(legacy), 24)
         with tempfile.TemporaryDirectory() as directory:
-            for name, kind in CHART_TYPES.items():
-                if kind == "wordcloud": continue  # 新词云输入由独立文本测试覆盖；这里继续锁住旧 24 图。
+            for name, kind in legacy.items():
+                # 新图由各自配置测试覆盖；这里继续逐项锁住旧 24 图。
                 with self.subTest(kind=kind):
                     x = "category" if kind in {"pie", "donut", "treemap", "bar", "barh", "grouped_bar", "stacked_bar", "violin", "strip", "swarm"} else "age"
                     y = "income" if kind in {"scatter", "bubble", "violin", "line", "area", "step", "stem", "hexbin", "strip", "swarm", "treemap", "grouped_bar", "stacked_bar", "barh", "donut"} else None

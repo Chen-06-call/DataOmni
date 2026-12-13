@@ -10,6 +10,8 @@ from matplotlib.colors import to_rgba
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
+from src.core.composite_charts import (aggregate_chart_data, generate_combo_chart,
+                                       generate_subplot_chart, normalize_aggregation)
 
 CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线图": "box", "散点图": "scatter",
                "小提琴图": "violin", "气泡图": "bubble",
@@ -17,7 +19,8 @@ CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线
                "折线图": "line", "面积图": "area", "环形图": "donut",
                "相关性热力图": "heatmap", "散点矩阵图": "pairplot", "雷达图": "radar", "树状图": "treemap",
                "密度图": "kde", "累积分布图": "ecdf", "抖动散点图": "strip", "蜂群图": "swarm",
-               "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud"}
+               "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud",
+               "组合叠加图": "combo", "双图对比拼图": "subplots"}
 
 
 def _category_frequency(frame, column):
@@ -237,10 +240,22 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
                    ylabel: str | None = None, palette: str = "Blues",
                    top_n: int = 15, color: str | None = None, colors=None,
                    size: str | None = None, hue: str | None = None,
-                   features=None, aggregation=None, max_words=200, background_color="white") -> Figure:
+                   features=None, aggregation=None, max_words=200, background_color="white",
+                   primary=None, secondary=None, dual_y=True, mean_line=False,
+                   share_x=False, share_y=False, data_labels=True) -> Figure:
     kind = CHART_TYPES.get(kind, kind)
     if kind not in CHART_TYPES.values():
         raise ValueError("不支持的图表类型。")
+    if kind in {"combo", "subplots"}:
+        if primary is None or secondary is None:
+            raise ValueError("请配置主图/副图或左侧/右侧的图表类型与字段。")
+        if kind == "combo":
+            return generate_combo_chart(frame, primary, secondary, dual_y=dual_y, mean_line=mean_line,
+                                        title=title, palette=palette, colors=colors)
+        return generate_subplot_chart(frame, primary, secondary, share_x=share_x, share_y=share_y,
+                                      data_labels=data_labels, title=title, palette=palette, colors=colors)
+    if aggregation is not None:
+        aggregation = normalize_aggregation(aggregation)
     if kind == "wordcloud":
         from src.core.text_analysis import text_columns
         if x not in text_columns(frame): raise ValueError("词云需要 object/string 文本字段。")
