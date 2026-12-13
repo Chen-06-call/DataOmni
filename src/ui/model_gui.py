@@ -4,7 +4,8 @@ from __future__ import annotations
 import tkinter as tk
 from copy import deepcopy
 from dataclasses import replace
-from tkinter import filedialog, ttk
+from tkinter import filedialog, messagebox, ttk
+from src.core.file_converter import read_file
 from src.ui.ui_widgets import stack, inline, chart_toolbar
 from src.ui.field_selectors import CheckFieldList, FieldPicker
 
@@ -33,13 +34,23 @@ class ModelPanel:
         heading = ttk.Frame(panel)
         stack(heading, pady=(0, 6))
         inline(ttk.Label(heading, text="智能建模", style="Section.TLabel"))
-        inline(ttk.Label(heading, text="使用当前数据 · 监督模型按测试集评估",
-                  style="Muted.TLabel"), padx=(12, 0))
         self.mode_var = tk.StringVar(value="单模型训练")
         self.mode_combo = ttk.Combobox(heading, textvariable=self.mode_var,
                                        values=["单模型训练", "多模型对比"], state="readonly", width=13)
         inline(self.mode_combo, padx=(12, 0))
         self.app.add_tooltip(self.mode_combo, "切换单模型训练或在同一测试集上比较多个回归/分类算法")
+
+        # 复用标题工具行，避免额外一行挤压最低尺寸/150% DPI 下的特征与图表。
+        offline = ttk.Frame(heading)
+        inline(offline, padx=(8, 0))
+        self.load_model_button = ttk.Button(offline, text="📂 加载模型并预测", style="Model.TButton",
+                                            command=lambda: self.app.guard(self.load_and_predict))
+        inline(self.load_model_button)
+        self.save_model_button = ttk.Button(offline, text="💾 保存模型", style="Model.TButton", state="disabled",
+                                            command=lambda: self.app.guard(self.save_model))
+        inline(self.save_model_button, padx=(8, 0))
+        self.app.add_tooltip(self.load_model_button, "选择可信的 DataOmni .pkl 模型及新 CSV/Excel，在后台批量预测，无需导入训练数据")
+        self.app.add_tooltip(self.save_model_button, "保存单模型回归/分类的完整预处理管线、特征顺序和标签映射")
 
         options = ttk.Frame(panel)
         stack(options)
@@ -371,6 +382,10 @@ class ModelPanel:
         profile_ready = (self.result is not None and self.result.task == "聚类" and self.result.algorithm == "K-Means"
                          and self.task_var.get() == "聚类" and not busy)
         self.profile_button.configure(state="normal" if profile_ready else "disabled")
+        save_ready = (self.result is not None and not isinstance(self.result, trainer.ModelComparisonResult)
+                      and self.result.task in {"回归", "分类"} and not busy)
+        self.save_model_button.configure(state="normal" if save_ready else "disabled")
+        self.load_model_button.configure(state="disabled" if busy else "normal")
 
     def _select_all(self):
         # 监督学习的目标字段不能参与自身预测；全选仅覆盖有效特征。
@@ -536,6 +551,45 @@ class ModelPanel:
     def _save_dialog(self, title, filetypes, default):
         return filedialog.asksaveasfilename(parent=self.app.root, title=title, defaultextension=default,
                                             filetypes=filetypes)
+
+    def save_model(self):
+        result = self.result
+        if result is None or isinstance(result, trainer.ModelComparisonResult) or result.task not in {"回归", "分类"}:
+            raise ValueError("请先完成单模型回归或分类训练，再保存模型。")
+        path = self._save_dialog("保存离线预测模型", [("DataOmni 模型", "*.pkl")], ".pkl")
+        if path:
+            def success(output):
+                self.note_var.set("模型已保存：" + str(output))
+                messagebox.showinfo("保存模型", f"模型已保存：\n{output}", parent=self.app.root)
+                return "离线预测模型已保存"
+            self.app.run_job("保存模型 · Loading", lambda: trainer.save_model(result, path), success)
+
+    def load_and_predict(self):
+        model_path = filedialog.askopenfilename(parent=self.app.root, title="选择 DataOmni 模型",
+                                                filetypes=[("DataOmni 模型", "*.pkl")])
+        if not model_path:
+            return
+        # pickle/joblib 反序列化可执行代码，必须在读取前说明信任边界。
+        if not messagebox.askyesno("加载本地模型", "请仅加载您自己保存或来源可信的 DataOmni 模型。\n.pkl 文件可能执行代码，是否继续？", parent=self.app.root):
+            return
+        data_path = filedialog.askopenfilename(parent=self.app.root, title="选择用于批量预测的新数据",
+                                               filetypes=[("CSV / Excel", "*.csv *.xlsx *.xls")])
+        if not data_path:
+            return
+        def work():
+            bundle = trainer.load_model(model_path)
+            predicted = trainer.predict_new_data(bundle, read_file(data_path))
+            return predicted
+        def success(predicted):
+            count = len(predicted)
+            accepted = messagebox.askyesno("批量预测成功", f"预测成功，共生成 {count:,} 条预测结果。\n是否将结果载入当前工作台供查看/导出？\n载入将替换当前数据与分析结果。", parent=self.app.root)
+            if accepted:
+                self.app._loaded(predicted, str(data_path), after_load=lambda: f"预测成功，已载入 {count:,} 条结果（Prediction 列）")
+                self.app.preview_tabs.select(self.app.preview_data_tab)
+                return None if self.app.busy else f"预测成功，已载入 {count:,} 条结果（Prediction 列）"
+            self.note_var.set(f"预测成功，共 {count:,} 条；未载入，当前工作台数据保持不变。")
+            return f"预测成功，共 {count:,} 条；已取消载入工作台"
+        self.app.run_job("加载模型与批量预测 · Loading", work, success)
 
     def export_metrics(self):
         if self.result is None:

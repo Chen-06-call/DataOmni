@@ -598,6 +598,45 @@ def run(report: Path) -> int:
         result["frequency_alignment_v130"]={"alignment_modes":3,"four_frequency_charts":True,
                                             "top20_categories":20,"total_categories":60}
         result["checks"].append("1.3.0 / three global alignments / four no-Y frequency charts / Top20 status + saved figures")
+        # 1.4.0：四种监督模型在冻结程序中保存/加载，独立新文件不需要目标列。
+        from src.core.model_trainer import save_model, load_model, predict_new_data, MODEL_FILE_ERROR
+        from unittest.mock import patch
+        offline_counts = []
+        for number, trained in enumerate(models[:4]):
+            path = out / f"v140-model-{number}.pkl"
+            save_model(trained, path)
+            bundle = load_model(path)
+            fresh = data.loc[:, list(reversed(trained.feature_names))].iloc[:9].copy()
+            output = predict_new_data(bundle, fresh)
+            assert "Prediction" in output and len(output) == 9
+            assert "Prediction" not in fresh
+            offline_counts.append(len(output))
+        # 使用真正的面板按钮走后台任务与确认载入；同时覆盖缺失列和损坏模型。
+        path = out / "v140-model-2.pkl"
+        fresh_path = out / "v140-fresh.xlsx"
+        fresh = data[models[2].feature_names].iloc[:8]
+        export_data(fresh, fresh_path)
+        with patch("src.ui.model_gui.filedialog.askopenfilename", side_effect=[str(path), str(fresh_path)]), patch("src.ui.model_gui.messagebox.askyesno", return_value=True):
+            app.model_panel.load_model_button.invoke()
+            assert app.busy
+            wait_v110()
+        assert "Prediction" in app.session.current and len(app.session.current) == 8
+        missing_path = out / "v140-missing.csv"
+        pd.DataFrame({"wrong": [1]}).to_csv(missing_path, index=False)
+        with patch("src.ui.model_gui.filedialog.askopenfilename", side_effect=[str(path), str(missing_path)]), patch("src.ui.model_gui.messagebox.askyesno", return_value=True), patch("src.ui.main_gui.messagebox.showerror") as error:
+            app.model_panel.load_model_button.invoke(); wait_v110()
+            assert "缺少模型所需特征列" in str(error.call_args)
+        broken = out / "v140-broken.pkl"
+        broken.write_bytes(b"invalid")
+        try:
+            load_model(broken)
+            raise AssertionError("corrupt model accepted")
+        except ValueError as exc:
+            assert MODEL_FILE_ERROR in str(exc)
+        assert "Prediction" in app.session.current
+        result["offline_prediction_v140"] = {"four_algorithms_rows": offline_counts, "ui_loaded_rows": 8,
+                                             "missing_feature_error": True, "corrupt_file_error": True}
+        result["checks"].append("1.4.0 / four joblib pipelines / feature reorder / decoded labels / async fresh XLSX prediction + workbench / missing and corrupt errors")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

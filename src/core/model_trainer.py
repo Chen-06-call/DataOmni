@@ -8,6 +8,10 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+import os
+import tempfile
+
+import joblib
 
 import numpy as np
 import pandas as pd
@@ -48,6 +52,7 @@ class ModelResult:
     target_name: str | None = None
     feature_names: list[str] = field(default_factory=list)
     confusion: pd.DataFrame | None = None
+    class_labels: list[Any] = field(default_factory=list)
 
 
 @dataclass
@@ -410,7 +415,8 @@ def train_classification(frame: pd.DataFrame, target: str, features: list[str],
     metrics = _metric_frame(metrics_items)
     confusion_frame = pd.DataFrame(cm, index=display, columns=display)
     return ModelResult("分类", algo_name, metrics, pred_frame, model,
-                       {"混淆矩阵": f_cm, "ROC曲线": f_roc}, notes, target, features, confusion_frame)
+                       {"混淆矩阵": f_cm, "ROC曲线": f_roc}, notes, target, features, confusion_frame,
+                       [next(v for v in labels_raw if _label_key(v) == key) for key in unique_keys])
 
 
 def train_clustering(frame: pd.DataFrame, features: list[str], k: int = 3,
@@ -569,6 +575,109 @@ def train_models(frame: pd.DataFrame, target: str, features: list[str], algorith
         for chart in locals().get("figures", {}).values(): chart.clear()
         if figure is not None: figure.clear()
         raise
+
+
+MODEL_FILE_ERROR = "模型文件无法解析，请确保是由 DataOmni 导出的有效模型"
+
+
+def _validate_saved_model(bundle):
+    """校验本地文件的协议和已拟合结构；joblib 文件只应来自可信来源。"""
+    from sklearn.utils.validation import check_is_fitted
+    if not isinstance(bundle, dict) or bundle.get("format") != "DataOmni-model" or bundle.get("format_version") != 1:
+        raise ValueError(MODEL_FILE_ERROR)
+    features = bundle.get("features")
+    model = bundle.get("model")
+    if (not isinstance(features, list) or not features or any(not isinstance(c, str) for c in features)
+            or len(set(features)) != len(features) or not isinstance(model, Pipeline)
+            or bundle.get("task") not in {"回归", "分类"}):
+        raise ValueError(MODEL_FILE_ERROR)
+    try:
+        check_is_fitted(model)
+        processor = model.named_steps["preprocessor"]
+        if list(processor.feature_names_in_) != features:
+            raise ValueError("特征顺序不一致")
+        numeric = list(processor.transformers_[0][2]) if processor.transformers_[0][0] == "num" else []
+        if bundle.get("numeric_features") != numeric:
+            raise ValueError("字段类型不一致")
+        if bundle["task"] == "分类":
+            labels = bundle.get("class_labels")
+            classes = model.named_steps["model"].classes_
+            if not isinstance(labels, list) or not labels or list(classes) != list(range(len(labels))):
+                raise ValueError("分类标签映射不完整")
+    except Exception as exc:
+        raise ValueError(MODEL_FILE_ERROR) from exc
+    return bundle
+
+
+def save_model(result: ModelResult, filepath: str | Path) -> Path:
+    """原子保存完整预处理 Pipeline，不序列化图表、Tk 控件或训练数据。"""
+    from src.version import __version__
+    if isinstance(result, ModelComparisonResult) or result.task not in {"回归", "分类"} or result.model is None:
+        raise ValueError("请先完成单模型回归或分类训练，再保存模型。")
+    processor = result.model.named_steps.get("preprocessor")
+    if processor is None:
+        raise ValueError("模型缺少已拟合的预处理管线，请重新训练。")
+    numeric = next((list(cols) for name, _, cols in processor.transformers_ if name == "num"), [])
+    bundle = {"format": "DataOmni-model", "format_version": 1, "app_version": __version__,
+              "task": result.task, "algorithm": result.algorithm, "target": result.target_name,
+              "features": list(result.feature_names), "numeric_features": numeric,
+              "class_labels": list(result.class_labels), "model": result.model}
+    _validate_saved_model(bundle)
+    path = Path(filepath)
+    if path.suffix.lower() != ".pkl":
+        raise ValueError("模型文件请使用 .pkl 扩展名。")
+    # 临时文件放在目标目录，保存失败时保留原有模型文件。
+    handle, name = tempfile.mkstemp(prefix=".dataomni-model-", suffix=".tmp", dir=path.parent)
+    os.close(handle)
+    try:
+        joblib.dump(bundle, name, compress=3)
+        os.replace(name, path)
+    finally:
+        if os.path.exists(name):
+            os.unlink(name)
+    return path
+
+
+def load_model(filepath: str | Path) -> dict:
+    """读取用户信任的 DataOmni 模型；不重新训练，不需要原训练数据。"""
+    try:
+        return _validate_saved_model(joblib.load(filepath))
+    except Exception as exc:
+        raise ValueError(MODEL_FILE_ERROR) from exc
+
+
+def predict_new_data(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
+    """按保存的字段顺序预测，返回副本；分类解码回原始标签。"""
+    bundle = _validate_saved_model(bundle)
+    if not isinstance(frame, pd.DataFrame) or frame.empty:
+        raise ValueError("预测数据为空，请选择包含数据行的 CSV/Excel 文件。")
+    if not frame.columns.is_unique:
+        raise ValueError("预测数据的字段名重复，请先调整列名。")
+    missing = [c for c in bundle["features"] if c not in frame]
+    if missing:
+        raise ValueError("预测数据缺少模型所需特征列：" + "、".join(missing))
+    if "Prediction" in frame:
+        raise ValueError("新数据已存在 Prediction 列，请先重命名该列，避免覆盖原数据。")
+    X = frame.loc[:, bundle["features"]].copy(deep=True)
+    for col in bundle["numeric_features"]:
+        values = pd.to_numeric(X[col], errors="coerce")
+        if pd.api.types.is_bool_dtype(X[col]) or (X[col].notna() & values.isna()).any():
+            raise ValueError(f"特征列「{col}」需要数值，包含无法转换的值；请先清洗或更换数据。")
+        X[col] = values.astype(float)
+    for col in (c for c in bundle["features"] if c not in bundle["numeric_features"]):
+        # 新 CSV 可能把训练时的数字类别读成数值；仍按训练类型进行字符串编码。
+        X[col] = X[col].map(lambda v: np.nan if pd.isna(v) else str(v)).astype(object)
+    X = _clean_features(X)
+    try:
+        predictions = bundle["model"].predict(X)
+        if bundle["task"] == "分类":
+            predictions = [bundle["class_labels"][int(i)] for i in predictions]
+    except Exception as exc:
+        raise ValueError("预测失败，数据类型与模型不兼容，请检查特征字段：" + str(exc)) from exc
+    output = frame.copy(deep=True)
+    # 用位置写入，重复索引或额外字段都不改变原始数据行序。
+    output["Prediction"] = list(predictions)
+    return output
 
 
 def export_metrics(result: ModelResult, path: str | Path) -> Path:
