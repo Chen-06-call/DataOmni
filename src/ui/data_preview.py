@@ -49,6 +49,7 @@ class PreviewInteractions:
         self.row_positions = {}
         self.column_positions = {}
         self.widths = {}
+        self.alignment = "按列类型"
         self.cell = None
         self.drag = None
         self.menu = tk.Menu(tree, tearoff=False)
@@ -89,6 +90,29 @@ class PreviewInteractions:
             name = source.columns[offset]
             if name in self.widths:
                 self.tree.column(ident, width=self.widths[name], stretch=False)
+        self.apply_alignment()
+
+    def set_alignment(self, value):
+        if value not in {"按列类型", "全局居中", "全局靠左", "全局靠右"}:
+            raise ValueError("请选择有效的表格对齐方式。")
+        self.alignment = value
+        self.apply_alignment()
+
+    def apply_alignment(self):
+        """只改变显示列的 anchor，不触碰底层 DataFrame 或列宽。"""
+        for ident in self.tree["columns"]:
+            if self.alignment == "全局居中":
+                anchor = "center"
+            elif self.alignment == "全局靠左":
+                anchor = "w"
+            elif self.alignment == "全局靠右":
+                anchor = "e"
+            elif self.source is not None:
+                column = self.source.columns[self.column_positions.get(ident, 0)]
+                anchor = "e" if pd.api.types.is_numeric_dtype(self.source[column]) and not pd.api.types.is_bool_dtype(self.source[column]) else "w"
+            else:
+                anchor = "w"
+            self.tree.column(ident, anchor=anchor)
 
     def _display_columns(self):
         display = self.tree["displaycolumns"]

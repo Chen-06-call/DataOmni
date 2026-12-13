@@ -1,4 +1,4 @@
-当前正式版交付报告：[DataOmni 1.2.0 数据预览交互增强](RELEASE_DELIVERY_1.2.0.md)。历史发布记录：[0.1.0](RELEASE_DELIVERY_0.1.0.md)、[0.0.0](RELEASE_DELIVERY_0.0.0.md)。以下保留第三阶段历史记录；其“无正式版本/不打包”描述仅适用于当时阶段。
+当前正式版交付报告：[DataOmni 1.3.0 分类频次与表格对齐](RELEASE_DELIVERY_1.3.0.md)。历史发布记录：[0.1.0](RELEASE_DELIVERY_0.1.0.md)、[0.0.0](RELEASE_DELIVERY_0.0.0.md)。以下保留第三阶段历史记录；其“无正式版本/不打包”描述仅适用于当时阶段。
 
 # 智数全析 DataOmni 第三阶段交付报告
 

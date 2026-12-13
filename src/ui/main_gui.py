@@ -707,9 +707,12 @@ class DataOmniApp:
         self.controls.append((self.x_combo, "chart_x", "readonly"))
         stack(self.x_combo, pady=4)
         self.y_field_label = stack(ttk.Label(viz_page, text="Y 字段（散点/小提琴/气泡）", style="Muted.TLabel"))
-        self.y_combo = FieldPicker(viz_page, self, self.y_var, optional=True)
+        self.y_combo = FieldPicker(viz_page, self, self.y_var, optional=True, empty_label="（不选：自动统计频次）")
         self.controls.append((self.y_combo, "chart_y", "readonly"))
         stack(self.y_combo, pady=4)
+        self.frequency_hint = stack(ttk.Label(viz_page,
+            text="若需统计分类数量（如各类型电影数），可不选 Y 轴",
+            style="Muted.TLabel", wraplength=px(280)), pady=(2, 6))
         self.size_var, self.hue_var = tk.StringVar(), tk.StringVar()
         self.bubble_options = ttk.Frame(viz_page)
         stack(self.bubble_options, pady=(0, 4))
@@ -824,6 +827,14 @@ class DataOmniApp:
         self.preview_custom_var.trace_add("write", lambda *_: self._refresh_preview_only())
         self.header_actions = ttk.Frame(preview_heading)
         self.header_actions.grid(row=2, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        alignment_tools = ttk.Frame(preview_heading)
+        alignment_tools.grid(row=3, column=0, columnspan=2, sticky="w", pady=(px(6), 0))
+        ttk.Label(alignment_tools, text="表格对齐").grid(row=0, column=0, padx=(0, px(8)))
+        self.alignment_var = tk.StringVar(value="按列类型")
+        self.alignment_combo = ttk.Combobox(alignment_tools, textvariable=self.alignment_var,
+            values=["按列类型", "全局居中", "全局靠左", "全局靠右"], state="readonly", width=14)
+        self.alignment_combo.grid(row=0, column=1)
+        self.alignment_combo.bind("<<ComboboxSelected>>", lambda _event: self._alignment_changed())
         self.translate_button = self._button(self.header_actions, "一键汉化", self.translate_headers, rule="data")
         inline(self.translate_button, padx=(0, px(6)))
         self.custom_header_button = self._button(self.header_actions, "自定义汉化", self.custom_headers, rule="data")
@@ -989,6 +1000,10 @@ class DataOmniApp:
         if frame is not None and len(frame) > MAX_PREVIEW_ROWS:
             return prefix + " | 数据量较大，仅展示前 1000 行，不影响后续计算"
         return prefix
+
+    def _alignment_changed(self):
+        self.preview_interactions.set_alignment(self.alignment_var.get())
+        self.status_var.set("表格对齐已更新：" + self.alignment_var.get())
 
     def _refresh_preview_only(self):
         if not hasattr(self, "data_tree") or self.session.current is None: return
@@ -1260,7 +1275,7 @@ class DataOmniApp:
         self.viz_features.set_fields(cols, selected=numeric, reasons=field_reasons(frame, self.kind_var.get(), "features"))
         if self.x_var.get() not in cols:
             self.x_var.set((numeric or cols or [""])[0])
-        if self.y_var.get() not in cols:
+        if self.y_var.get() not in cols and not (self.y_var.get() == "" and CHART_TYPES[self.kind_var.get()] in OPTIONAL_Y):
             self.y_var.set((numeric[1:] or numeric or cols or [""])[0])
         if self.size_var.get() not in cols:
             self.size_var.set((numeric[2:] or numeric or cols or [""])[0])
@@ -1492,7 +1507,8 @@ class DataOmniApp:
             for widget in (self.y_field_label, self.y_combo):
                 widget.grid() if kind in Y_KINDS else widget.grid_remove()
             self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar"} else "X / 数值字段")
-            self.y_field_label.configure(text="Y / 数值字段（可留空按记录数）" if kind in OPTIONAL_Y else "Y / 数值字段")
+            self.y_field_label.configure(text="Y / 数值字段（可不选）" if kind in OPTIONAL_Y else "Y / 数值字段")
+            self.frequency_hint.grid() if kind in OPTIONAL_Y else self.frequency_hint.grid_remove()
             self.bubble_options.grid() if kind == "bubble" else self.bubble_options.grid_remove()
             for widget in (self.hue_label, self.hue_combo):
                 widget.grid() if kind in HUE_KINDS else widget.grid_remove()
@@ -1631,6 +1647,8 @@ class DataOmniApp:
             hue=(self.hue_var.get() or None) if CHART_TYPES[self.kind_var.get()] in HUE_KINDS else None,
             features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
         self._present_chart(figure, select_tab=select_tab)
+        if getattr(figure, "dataomni_chart_notice", None):
+            self.status_var.set(figure.dataomni_chart_notice)
 
     def _present_chart(self, figure, *, select_tab=False):
         self._discard_chart()
@@ -1669,7 +1687,7 @@ class DataOmniApp:
         try:
             self._render_chart()
             if not self.busy:
-                self.status_var.set("图表预览已按当前样式更新")
+                self.status_var.set(getattr(self.figure, "dataomni_chart_notice", "图表预览已按当前样式更新"))
         except Exception as exc:
             self.status_var.set("图表预览未更新：" + str(exc))
 

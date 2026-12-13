@@ -571,6 +571,33 @@ def run(report: Path) -> int:
                                            "selected_export_rows":1,"search_source_position":59999,
                                            "selectmode":str(tree.cget("selectmode"))}
         result["checks"].append("1.2.0 / header drag / context menu / clipboard / selected XLSX from search window")
+        # 1.3.0：全局对齐仅影响显示，四类无 Y 频次与高基数保护在冻结环境可用。
+        for mode, anchor in (("全局居中","center"),("全局靠右","e"),("全局靠左","w")):
+            app.alignment_var.set(mode)
+            app.alignment_combo.event_generate("<<ComboboxSelected>>")
+            root.update()
+            assert all(str(tree.column(c,"anchor"))==anchor for c in tree["columns"])
+        app.alignment_var.set("按列类型")
+        app.alignment_combo.event_generate("<<ComboboxSelected>>")
+        movies=pd.DataFrame({"电影类型":["剧情"]*4+["喜剧"]*3+["科幻"]*2,"票价":range(9)})
+        app._loaded(movies,"frequency smoke")
+        for label in ("柱状图","条形图","饼图","环形图"):
+            app.kind_var.set(label)
+            app.x_var.set("电影类型")
+            app.y_var.set("")
+            assert app.y_combo.display_var.get()=="（不选：自动统计频次）"
+            app.draw_chart();root.update()
+            assert app.figure.dataomni_category_frequencies.tolist()==[4,3,2]
+            save_chart(app.figure,out / f"v130-{label}.png")
+        many=pd.DataFrame({"类别":[f"类型{i}" for i in range(60)]})
+        app._loaded(many,"top20 smoke")
+        app.kind_var.set("柱状图");app.x_var.set("类别");app.y_var.set("")
+        app.draw_chart();root.update()
+        assert len(app.figure.dataomni_category_frequencies)==20
+        assert "Top 20" in app.status_var.get()
+        result["frequency_alignment_v130"]={"alignment_modes":3,"four_frequency_charts":True,
+                                            "top20_categories":20,"total_categories":60}
+        result["checks"].append("1.3.0 / three global alignments / four no-Y frequency charts / Top20 status + saved figures")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

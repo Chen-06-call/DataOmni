@@ -88,18 +88,27 @@ class CheckFieldList(ttk.Frame):
 
 class FieldPicker(ttk.Frame):
     """单字段选择；下拉列表使用可禁用的单选项，弥补 Combobox 不支持逐项置灰。"""
-    def __init__(self, parent, app, variable, *, optional=False):
+    def __init__(self, parent, app, variable, *, optional=False, empty_label=None):
         super().__init__(parent)
         self.app, self.variable, self.optional = app, variable, optional
+        self.empty_label = empty_label
+        # 显示文案与字段实际值分离：空值仍是 ""，不会和真实同名字段混淆。
+        self.display_var = tk.StringVar(value=variable.get() or empty_label or "")
+        self._variable_trace = variable.trace_add("write", lambda *_: self.display_var.set(variable.get() or self.empty_label or ""))
+        self.bind("<Destroy>", self._dispose_trace, add=True)
         self.values, self.reasons, self.enabled = [], {}, True
         self.popup = None
         self.columnconfigure(0, weight=1)
-        self.button = ttk.Button(self, textvariable=variable, command=self.open, style="Field.TButton")
+        self.button = ttk.Button(self, textvariable=self.display_var, command=self.open, style="Field.TButton")
         self.button.grid(row=0, column=0, sticky="ew")
         self.mark = ttk.Label(self, text="▾", style="Muted.TLabel")
         self.mark.grid(row=0, column=1)
         self.mark.bind("<Button-1>", lambda e: self.open())
         self.tip = app.add_tooltip(self.button, "展开字段列表；灰色字段不适合当前图表")
+
+    def _dispose_trace(self, event):
+        if event.widget is self:
+            self.variable.trace_remove("write", self._variable_trace)
 
     def configure(self, cnf=None, **kwargs):
         if "values" in kwargs:
@@ -146,7 +155,7 @@ class FieldPicker(ttk.Frame):
         self.popup_list.set_fields([])
         self.popup_buttons = []
         for i, name in enumerate(self.values):
-            text = (str(name) if name != "" else "不选择（按记录数 / 不分组）")
+            text = (str(name) if name != "" else self.empty_label or "不选择（按记录数 / 不分组）")
             reason = self.reasons.get(name)
             button = ttk.Radiobutton(self.popup_list.content, text=text, variable=self.variable, value=name,
                                      command=self.close, padding=self.app.px(7), state="disabled" if reason else "normal")

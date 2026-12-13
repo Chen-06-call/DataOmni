@@ -18,6 +18,60 @@ CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线
                "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud"}
 
 
+def _category_frequency(frame, column):
+    """返回分类频次和用户可读提示；高基数字段固定收敛到 Top 20。"""
+    counts = frame[column].dropna().astype(str).value_counts()
+    if counts.empty:
+        raise ValueError("所选字段全部缺失，无法统计分类频次。")
+    note = None
+    if len(counts) > 50:
+        counts = counts.head(20)
+        note = "分类过多，已仅展示 Top 20"
+    return counts, note
+
+
+def _frequency_chart(frame, kind, x, *, title, xlabel, ylabel, palette, color, colors):
+    """四种无 Y 分类图共享完整频数，避免不同图表各自截取造成统计不一致。"""
+    if x not in frame:
+        raise ValueError("请选择有效的分类字段。")
+    counts, warning = _category_frequency(frame, x)
+    figure = Figure(figsize=(8, 4.8), dpi=100, layout="constrained")
+    axis = figure.add_subplot(111)
+    shades = [color] * len(counts) if color and kind in {"bar", "barh"} else _colors(palette, len(counts), colors)
+    if color is not None:
+        to_rgba(color)
+    if kind in {"pie", "donut"}:
+        axis.pie(counts, labels=counts.index, autopct="%1.1f%%", startangle=90, colors=shades,
+                 wedgeprops={"edgecolor": "white", **({"width": .4} if kind == "donut" else {})})
+        axis.set_aspect("equal")
+    elif kind == "barh":
+        axis.barh(range(len(counts)), counts.to_numpy(), color=shades)
+        axis.set_yticks(range(len(counts)), counts.index)
+        axis.invert_yaxis()
+        axis.set_xlabel(xlabel or "频次")
+        axis.set_ylabel(ylabel or x)
+        axis.grid(axis="x", alpha=.2)
+    else:
+        axis.bar(range(len(counts)), counts.to_numpy(), color=shades)
+        axis.set_xticks(range(len(counts)), counts.index, rotation=35, ha="right")
+        axis.set_xlabel(xlabel or x)
+        axis.set_ylabel(ylabel or "频次")
+        axis.grid(axis="y", alpha=.2)
+    axis.set_title(title or f"{x} · 分类频次", loc="left", pad=16)
+    notes = ["按非缺失记录统计频次（降序）"]
+    missing = int(frame[x].isna().sum())
+    if missing:
+        notes.append(f"已略过 {missing} 行分类缺失")
+    if warning:
+        notes.append(warning)
+        if kind in {"pie", "donut"}:
+            notes.append("占比以所展示 Top 20 的频次合计为分母")
+    figure.supxlabel("；".join(notes), fontsize=8)
+    figure.dataomni_category_frequencies = counts.copy()
+    figure.dataomni_chart_notice = warning or "已按分类频次降序统计"
+    return figure
+
+
 def _colors(palette, count, custom=None):
     try:
         if custom is not None:
@@ -190,6 +244,12 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
         if x not in text_columns(frame): raise ValueError("词云需要 object/string 文本字段。")
         return generate_wordcloud(frame[x], max_words=max_words, background_color=background_color,
                                   title=title, palette=palette, color=color, colors=colors)
+    if kind in {"bar", "barh", "pie", "donut"} and not y and not hue:
+        if frame.empty:
+            raise ValueError("当前数据为空，请导入或恢复数据。")
+        with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+            return _frequency_chart(frame, kind, x, title=title, xlabel=xlabel, ylabel=ylabel,
+                                    palette=palette, color=color, colors=colors)
     from src.core.extended_charts import EXTENDED_KINDS, generate_extended
     if kind in EXTENDED_KINDS or (kind in {"pie", "bar"} and ((y and aggregation is not None) or hue)) or (kind in {"scatter", "box", "hist"} and hue):
         if frame.empty:

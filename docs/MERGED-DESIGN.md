@@ -1,5 +1,6 @@
 # DataOmni 设计契约
 
+1.3.0：PreviewInteractions 保存全局对齐选择，finish_render 只设置数据列 anchor，保持行映射/列宽/数据导出不变。FieldPicker 新增可选 empty_label，将展示变量与实际字段值分离，空 Y 始终为原空字符串；默认构造接口兼容。导入刷新不覆盖 OPTIONAL_Y 的空选择。四类无 Y 图通过独立频次分支使用 value_counts 降序，超过 50 类 Top 20，图像带统计口径与频次数值快照；有 Y 的旧汇总分支不变。分组 bar/barh 复用现有分组统计但采用相同高基数规则。\n
 1.2.0 预览交互由 data_preview.PreviewInteractions 负责，只有主预览表启用 extended 多选、表头拖拽和菜单；不改模型/质量表格的交互。每次 _fill_tree 为显示 item 建立原 DataFrame 行位置映射，搜索窗口显式传入 source_start；不用索引标签或显示文本反推行。刷新清除右键上下文与旧 item，新会话重置手动宽度。同一数据集按字段身份保留列宽。复制读取 iat 原值、导出读取 iloc 子集，使用原 export_data/run_job。Tk 控件/剪贴板只在主线程操作，导出在后台完成。\n
 1.1.0 性能与交互：SettingsFrame 按需创建，辅助优化首次选中后先显示 Loading，再在主线程构建控件，质量计算交给 run_job。Tk 控件与图表画布始终只由主线程操作；工作线程投递结果，由 after 轮询统一提交界面。导入与表头变更包含会话统计，清洗提交与审计统计也在后台；大表外部刷新/撤销提供后台概览兜底。批量/数据库导入的操作日志在新数据加载完成后提交，防止异步日志覆盖。
 

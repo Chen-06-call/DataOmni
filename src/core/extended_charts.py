@@ -114,10 +114,19 @@ def generate_extended(frame, kind, x, y, *, size, hue, features, aggregation, pa
         totals = table.sum(axis=1)
         order = totals.sort_values(ascending=False, kind="stable").index
         table = table.loc[order]
-        if len(table) > top_n:
+        frequency_mode = not y and kind in {"bar", "barh", "pie", "donut"}
+        category_limit = (20 if len(table) > 50 else len(table)) if frequency_mode else top_n
+        if len(table) > category_limit:
             # 均值不能用各类均值相加代替合并后均值，故明确截取 Top N，避免虚假“其他”。
-            table = table.iloc[:top_n]
-            note.append(f"按汇总值展示前 {top_n} 类，其余未显示")
+            table = table.iloc[:category_limit]
+            if frequency_mode:
+                note.append("分类过多，已仅展示 Top 20")
+                fig.dataomni_chart_notice = "分类过多，已仅展示 Top 20"
+            else:
+                note.append(f"按汇总值展示前 {top_n} 类，其余未显示")
+        if frequency_mode:
+            # 分组图频次按全部可用分组汇总排序；导出图片保留实际展示频次快照。
+            fig.dataomni_category_frequencies = table.sum(axis=1).copy()
         note.append("按记录数统计" if not y or aggregation == "count" else f"数值汇总：{aggregation}")
         if kind in {"pie", "donut", "treemap"}:
             totals = table.sum(axis=1)
@@ -169,7 +178,10 @@ def generate_extended(frame, kind, x, y, *, size, hue, features, aggregation, pa
                 if kind == "stacked_bar":
                     positive += np.maximum(values, 0)
                     negative += np.minimum(values, 0)
-            if kind == "barh": ax.set_yticks(positions, table.index)
+            if kind == "barh":
+                ax.set_yticks(positions, table.index)
+                if frequency_mode:
+                    ax.invert_yaxis()
             else: ax.set_xticks(positions, table.index, rotation=30, ha="right")
             if count > 1: ax.legend(title=str(hue))
             ax.set_ylabel("数量" if not y else y)
