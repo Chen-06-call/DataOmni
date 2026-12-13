@@ -532,6 +532,45 @@ def run(report: Path) -> int:
                                    "last_row_search":60000,"default_maximized":True,"split_undo":True,
                                    "background_headers":True}
         result["checks"].append("1.1.0 / maximized / split+undo / 60000 CSV / background headers / capped custom preview / Ctrl+F row 60000")
+        # 1.2.0 冻结自检：真实拖拽事件、右键上下文、原始单元格与搜索窗口子集导出。
+        from unittest.mock import patch
+        ui = app.preview_interactions
+        tree = app.data_tree
+        item = tree.selection()[0]
+        # 上一阶段曾改变窗口尺寸；末行在新的短视口中需要重新滚动到可见位置。
+        tree.see(item)
+        root.update()
+        x, y, width, height = tree.bbox(item, "c0")
+        point = next(( (xx, yy) for yy in range(y) for xx in range(x+width-2,x+width+3)
+                      if ui.boundary_at(xx, yy) == "c0"), None)
+        assert point is not None
+        old_width = tree.column("c0","width")
+        xx, yy = point
+        tree.event_generate("<Motion>",x=xx,y=yy)
+        assert str(tree.cget("cursor"))=="sb_h_double_arrow"
+        tree.event_generate("<ButtonPress-1>",x=xx,y=yy)
+        tree.event_generate("<B1-Motion>",x=xx+90,y=yy)
+        tree.event_generate("<ButtonRelease-1>",x=xx+90,y=yy)
+        root.update()
+        assert tree.column("c0","width")==old_width+90
+        x,y,width,height=tree.bbox(item,"c0")
+        with patch.object(ui.menu,"tk_popup") as popup:
+            tree.event_generate("<Button-3>",x=x+15,y=y+height//2)
+            popup.assert_called_once()
+        ui.menu.invoke(0)
+        assert root.clipboard_get()=="59999"
+        assert "已复制到剪贴板" in app.status_var.get()
+        export_path=out/"v120-search-selected.xlsx"
+        with patch("src.ui.data_preview.filedialog.asksaveasfilename",return_value=str(export_path)):
+            ui.menu.invoke(2)
+            assert app.busy
+            wait_v110()
+        assert pd.read_excel(export_path)["age"].tolist()==[59999]
+        assert len(tree.get_children())<=1000
+        result["preview_interactions_v120"]={"drag_pixels":90,"raw_cell":"59999",
+                                           "selected_export_rows":1,"search_source_position":59999,
+                                           "selectmode":str(tree.cget("selectmode"))}
+        result["checks"].append("1.2.0 / header drag / context menu / clipboard / selected XLSX from search window")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

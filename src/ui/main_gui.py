@@ -32,7 +32,7 @@ from pandas.api.types import is_numeric_dtype, is_bool_dtype
 import src.core.data_cleaner as cleaner
 from src.core.chart_generator import CHART_TYPES, generate_chart, generate_wordcloud, save_chart
 from src.core.text_analysis import text_columns
-from src.ui.data_preview import MAX_PREVIEW_ROWS, preview_limit, prepare_summary, find_rows
+from src.ui.data_preview import MAX_PREVIEW_ROWS, preview_limit, prepare_summary, find_rows, PreviewInteractions
 from src.core.data_session import DataSession
 from src.core.file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
@@ -324,6 +324,7 @@ class DataOmniApp:
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
         if hasattr(self, "missing_panel"): self.missing_panel.apply_theme()
+        self.preview_interactions.apply_theme()
         self._refresh_icons()
 
     def _theme_figure(self, figure):
@@ -840,6 +841,7 @@ class DataOmniApp:
                             (self.chart_tab, "图表预览"), (self.text_tab, "词频分析"), (self.log_tab, "操作记录")):
             self.preview_tabs.add(panel, text=text)
         self.data_tree = self._tree(self.preview_data_tab)
+        self.preview_interactions = PreviewInteractions(self, self.data_tree)
         self.schema_tree = self._tree(self.schema_tab)
         ttk.Label(self.text_tab, text="词频预览前 100 项；完整词频可在可视化页导出。", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
         text_holder = ttk.Frame(self.text_tab); text_holder.grid(row=1, column=0, sticky="nsew")
@@ -949,7 +951,10 @@ class DataOmniApp:
         tree.empty_state = empty
         return tree
 
-    def _fill_tree(self, tree, frame):
+    def _fill_tree(self, tree, frame, *, source_start=0):
+        preview = getattr(self, "preview_interactions", None) if tree is getattr(self, "data_tree", None) else None
+        if preview is not None:
+            preview.begin_render()
         frame = frame.head(MAX_PREVIEW_ROWS)
         tree.delete(*tree.get_children())
         ids = [f"c{i}" for i in range(len(frame.columns))]
@@ -968,6 +973,8 @@ class DataOmniApp:
             # 仅显示层加留白；数值右对齐时与下一列文本仍有稳定间距。
             values = ["  "+("（缺失）" if pd.isna(v) else str(v)[:200])+"  " for v in row]
             tree.insert("", "end", values=values, tags=("even" if i % 2 == 0 else "odd",))
+        if preview is not None and self.session.current is not None:
+            preview.finish_render(self.session.current, source_start)
         tree.tag_configure("odd", background=self.colors["surface"])
         tree.tag_configure("even", background=self.colors["canvas"])
         if hasattr(tree, "refresh_guides"): tree.refresh_guides()
@@ -1036,7 +1043,7 @@ class DataOmniApp:
         # 命中可在第 1000 行之后：切换到包含该行的窗口，每次仍不超过 1000 行。
         start = position // MAX_PREVIEW_ROWS * MAX_PREVIEW_ROWS
         frame = self.session.current.iloc[start:start + MAX_PREVIEW_ROWS]
-        self._fill_tree(self.data_tree, frame)
+        self._fill_tree(self.data_tree, frame, source_start=start)
         items = self.data_tree.get_children()
         self.data_tree.tag_configure("match", background=self.colors["brand"], foreground=self.colors["selection_fg"])
         for hit in self._search_positions:
@@ -1748,6 +1755,7 @@ class DataOmniApp:
         if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
+        self.preview_interactions.dispose()
         if self._preview_after is not None: self.root.after_cancel(self._preview_after)
         if self.batch_dialog is not None:self.batch_dialog.close(force=True)
         if self.database_dialog is not None:self.database_dialog.close(force=True)
