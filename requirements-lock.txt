@@ -13,6 +13,7 @@ jieba==0.42.1
 joblib==1.6.0
 kiwisolver==1.5.1
 lxml==6.1.1
+mlxtend==0.24.0
 matplotlib==3.11.2
 missingno==0.5.2
 narwhals==2.31.0

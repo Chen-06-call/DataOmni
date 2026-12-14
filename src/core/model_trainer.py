@@ -38,6 +38,38 @@ from src.core.chart_generator import _font, save_chart
 from src.core.file_converter import export_data
 
 
+def mine_association_rules(*args, **kwargs):
+    from src.core.advanced_science import mine_association_rules as calculate
+    return calculate(*args, **kwargs)
+
+
+def detect_isolation_forest(*args, **kwargs):
+    from src.core.advanced_science import detect_isolation_forest as calculate
+    return calculate(*args, **kwargs)
+
+
+def hypothesis_test(*args, **kwargs):
+    from src.core.advanced_science import hypothesis_test as calculate
+    return calculate(*args, **kwargs)
+
+
+# Stable, discoverable aliases for callers that prefer algorithm-specific names.
+def apriori_rules(*args, **kwargs):
+    return mine_association_rules(*args, **kwargs)
+
+
+def isolation_forest(*args, **kwargs):
+    return detect_isolation_forest(*args, **kwargs)
+
+
+def t_test(df, first, second, alpha=.05):
+    return hypothesis_test(df, "t检验", first, second, alpha)
+
+
+def chi_square_test(df, first, second, alpha=.05):
+    return hypothesis_test(df, "卡方检验", first, second, alpha)
+
+
 @dataclass
 class ModelResult:
     """一次建模的结果快照，可直接交给导出函数或 GUI。"""

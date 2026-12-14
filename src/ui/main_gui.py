@@ -44,6 +44,7 @@ from src.version import __version__
 from src.ui.settings_frame import SettingsFrame
 from src.ui.help_frame import HelpFrame
 from src.ui.missing_gui import MissingPanel
+from src.ui.advanced_algorithms import AdvancedAlgorithmsPanel
 from src.ui.batch_import_dialog import BatchImportDialog
 from src.ui.database_dialog import DatabaseDialog
 from src.core.report_exporter import ReportExporter, ReportChart
@@ -321,6 +322,8 @@ class DataOmniApp:
                 self.canvas.draw_idle()
         if hasattr(self, "model_panel"):
             self.model_panel.apply_theme()
+        if hasattr(self, "advanced_panel"):
+            self._apply_native_theme(self.advanced_tab)
         if hasattr(self, "help_frame"):
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
@@ -686,6 +689,11 @@ class DataOmniApp:
         self.encode_var = tk.StringVar(value="归一化 [0, 1]")
         stack(self._combo(clean_page, self.encode_var, ["归一化 [0, 1]", "独热编码", "标签编码"], rule="data"), pady=4)
         stack(self._button(clean_page, "应用标准化 / 编码", self.encode, rule="data"), pady=8)
+        feature_row = ttk.Frame(clean_page)
+        stack(feature_row, pady=(10, 4))
+        inline(self._button(feature_row, "连续值分箱", self.open_binning_dialog, rule="data"), stretch=True)
+        inline(self._button(feature_row, "特征交叉", self.open_cross_dialog, rule="data"), padx=(8, 0), stretch=True)
+        stack(ttk.Label(clean_page, text="特征工程会生成新列，并保留一步撤销与操作日志。", style="Muted.TLabel", wraplength=px(280)), pady=(2, 0))
 
         viz_page = self._scroll_page(self.viz_tab)
         self._section(viz_page, "统计可视化")
@@ -817,8 +825,10 @@ class DataOmniApp:
         self.tabs.grid(row=0, column=0, sticky="nsew")
         self.preview_tab = ttk.Frame(self.tabs, padding=(0, px(12), 0, 0))
         self.model_tab = ttk.Frame(self.tabs, padding=(0, px(12), 0, 0))
+        self.advanced_tab = ttk.Frame(self.tabs, padding=(0, px(12), 0, 0))
         self.optimization_tab = ttk.Frame(self.tabs, padding=px(12))
-        for panel, text in ((self.preview_tab, "数据预览"), (self.model_tab, "智能建模"), (self.optimization_tab, "辅助优化")):
+        for panel, text in ((self.preview_tab, "数据预览"), (self.model_tab, "智能建模"),
+                            (self.advanced_tab, "高级算法"), (self.optimization_tab, "辅助优化")):
             self.tabs.add(panel, text=text)
         self.preview_tab.columnconfigure(0, weight=1)
         self.preview_tab.rowconfigure(1, weight=1)
@@ -892,6 +902,7 @@ class DataOmniApp:
                            relief="flat", padx=px(16), pady=px(16), font=(self.font, -px(14)))
         self.log.grid(row=0, column=0, sticky="nsew")
         self.model_panel = ModelPanel(self, self.model_tab)
+        self.advanced_panel = AdvancedAlgorithmsPanel(self, self.advanced_tab)
         self._optimization_loading = ttk.Label(self.optimization_tab, text="Loading · 首次进入时加载辅助优化…", style="Muted.TLabel", anchor="center")
         self._optimization_loading.grid(row=0, column=0, sticky="nsew")
         self.tabs.bind("<<NotebookTabChanged>>", self._optimization_selected, add=True)
@@ -1160,6 +1171,8 @@ class DataOmniApp:
                 button.configure(state="normal" if data and not self.busy else "disabled")
         if hasattr(self, "model_panel"):
             self.model_panel.sync()
+        if hasattr(self, "advanced_panel"):
+            self.advanced_panel.sync()
         if hasattr(self, "missing_panel"): self.missing_panel.sync()
 
     def run_job(self, label, work, on_success, on_error=None):
@@ -1448,6 +1461,66 @@ class DataOmniApp:
                         operation_type="异常值处理", fields=cols,
                         parameters={"方法": method, "操作": operation})
         self.guard(action)
+
+    def _feature_dialog(self, title, fields, accept):
+        """Small non-blocking configuration view shared by feature engineering actions."""
+        if not fields:
+            raise ValueError("当前数据没有符合条件的字段。")
+        win = tk.Toplevel(self.root); win.title(title); win.transient(self.root)
+        panel = ttk.Frame(win, padding=self.px(18)); panel.grid(sticky="nsew"); panel.columnconfigure(0, weight=1)
+        ttk.Label(panel, text=title, style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        selected = tk.StringVar(value=str(fields[0]))
+        ttk.Label(panel, text="字段").grid(row=1, column=0, sticky="w", pady=(12, 3))
+        combo = ttk.Combobox(panel, values=list(fields), textvariable=selected, state="readonly", width=32)
+        combo.grid(row=2, column=0, sticky="ew")
+        ttk.Label(panel, text="新列名（可留空使用默认名称）").grid(row=3, column=0, sticky="w", pady=(10, 3))
+        output = tk.StringVar(); ttk.Entry(panel, textvariable=output).grid(row=4, column=0, sticky="ew")
+        buttons = ttk.Frame(panel); buttons.grid(row=5, column=0, sticky="ew", pady=(14, 0)); buttons.columnconfigure(0, weight=1)
+        ttk.Button(buttons, text="取消", command=win.destroy).grid(row=0, column=0, sticky="w")
+        ttk.Button(buttons, text="生成", style="Primary.TButton", command=lambda: (win.destroy(), accept(selected.get(), output.get().strip() or None))).grid(row=0, column=1, sticky="e")
+        self._apply_native_theme(win); win.grab_set()
+        return win
+
+    def open_binning_dialog(self):
+        frame = self.session.current
+        if frame is None: raise ValueError("请先导入数据。")
+        cols = [c for c in frame if is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c])]
+        def accept(column, output):
+            bins = tk.StringVar(value="5")
+            # use a compact second dialog so invalid numeric input is caught before background work
+            win = tk.Toplevel(self.root); win.title("连续值分箱参数"); win.transient(self.root)
+            p = ttk.Frame(win, padding=self.px(18)); p.grid(sticky="nsew")
+            ttk.Label(p, text=f"{column} · 分箱数量（2–100）").grid(row=0, column=0, sticky="w")
+            ttk.Spinbox(p, from_=2, to=100, textvariable=bins, width=8).grid(row=1, column=0, sticky="w", pady=8)
+            interval = tk.BooleanVar(value=True); ttk.Checkbutton(p, text="使用区间标签", variable=interval).grid(row=2, column=0, sticky="w")
+            def go():
+                try: count = int(bins.get())
+                except ValueError: self.error(ValueError("分箱数量必须是整数。")); return
+                win.destroy()
+                self._apply(f"连续值分箱：{column}", lambda f: cleaner.bin_numeric_column(f, column, count, interval.get(), output),
+                            operation_type="特征工程/连续值分箱", fields=[column], parameters={"分箱数量": count, "区间标签": interval.get(), "新列": output})
+            ttk.Button(p, text="确认", style="Primary.TButton", command=go).grid(row=3, column=0, sticky="e")
+            self._apply_native_theme(win); win.grab_set()
+        self._feature_dialog("连续值分箱", cols, accept)
+
+    def open_cross_dialog(self):
+        frame = self.session.current
+        if frame is None: raise ValueError("请先导入数据。")
+        cols = [c for c in frame if not (is_numeric_dtype(frame[c]) and not is_bool_dtype(frame[c]))]
+        if len(cols) < 2: raise ValueError("特征交叉至少需要两个分类字段。")
+        win = tk.Toplevel(self.root); win.title("特征交叉"); win.transient(self.root)
+        p = ttk.Frame(win, padding=self.px(18)); p.grid(sticky="nsew"); p.columnconfigure(1, weight=1)
+        ttk.Label(p, text="特征交叉", style="Section.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
+        first, second, output = tk.StringVar(value=str(cols[0])), tk.StringVar(value=str(cols[1])), tk.StringVar()
+        for row, label, var in ((1, "第一分类字段", first), (2, "第二分类字段", second)):
+            ttk.Label(p, text=label).grid(row=row, column=0, sticky="w", pady=5)
+            ttk.Combobox(p, values=cols, textvariable=var, state="readonly", width=28).grid(row=row, column=1, sticky="ew")
+        ttk.Label(p, text="新列名（可留空）").grid(row=3, column=0, sticky="w", pady=5); ttk.Entry(p, textvariable=output).grid(row=3, column=1, sticky="ew")
+        def go():
+            if first.get() == second.get(): self.error(ValueError("请选择两个不同的分类字段。")); return
+            win.destroy(); self._apply(f"特征交叉：{first.get()} × {second.get()}", lambda f: cleaner.cross_categorical_columns(f, first.get(), second.get(), output.get().strip() or None), operation_type="特征工程/特征交叉", fields=[first.get(), second.get()], parameters={"新列": output.get().strip()})
+        ttk.Button(p, text="取消", command=win.destroy).grid(row=4, column=0, sticky="w", pady=12); ttk.Button(p, text="生成", style="Primary.TButton", command=go).grid(row=4, column=1, sticky="e", pady=12)
+        self._apply_native_theme(win); win.grab_set()
 
     def deduplicate(self):
         self._apply("整行去重", cleaner.remove_duplicates, operation_type="重复值去重")
@@ -1909,6 +1982,8 @@ class DataOmniApp:
             self._discard_chart()
         if hasattr(self, "model_panel"):
             self.model_panel.dispose()
+        if hasattr(self, "advanced_panel"):
+            self.advanced_panel.dispose()
         if hasattr(self, "missing_panel"): self.missing_panel.dispose()
         self.root.destroy()
 

@@ -139,6 +139,8 @@ def main():
          "--collect-data", "certifi",
          "--collect-data", "plotly", "--collect-data", "snownlp",
          "--hidden-import", "missingno",
+         "--hidden-import", "mlxtend",
+         "--collect-submodules", "mlxtend",
          "--hidden-import", "joblib",
          "--hidden-import", "plotly",
          "--hidden-import", "snownlp",

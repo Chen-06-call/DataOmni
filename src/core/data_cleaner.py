@@ -7,6 +7,53 @@ import re
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 
+def bin_numeric_column(df: pd.DataFrame, column: str, bins: int = 5,
+                       interval_labels: bool = True, output_column: str | None = None) -> pd.DataFrame:
+    """等宽分箱；缺失保持缺失，不覆盖原列，标签为区间或从 1 开始的编号。"""
+    if not isinstance(df, pd.DataFrame) or df.empty or not df.columns.is_unique or column not in df:
+        raise ValueError("请选择有效的数值字段。")
+    if not is_numeric_dtype(df[column]) or is_bool_dtype(df[column]) or pd.api.types.is_complex_dtype(df[column]):
+        raise ValueError("连续值分箱需要实数数值列。")
+    if type(bins) is not int or not 2 <= bins <= 100:
+        raise ValueError("分箱数量须为 2–100 的整数。")
+    if type(interval_labels) is not bool: raise ValueError("区间标签选项无效。")
+    name = output_column if output_column is not None else f"{column}_分箱"
+    if not isinstance(name, str) or not name.strip() or name in df:
+        raise ValueError("新列名不能为空或与现有列重名。")
+    values = df[column].to_numpy(dtype=float, na_value=np.nan)
+    valid = values[~np.isnan(values)]
+    if not len(valid) or not np.isfinite(valid).all():
+        raise ValueError("数值字段须包含有效数据，且不能含无穷值。")
+    if np.unique(valid).size < 2: raise ValueError("常数列无法进行有意义的连续值分箱。")
+    cut = pd.cut(df[column], bins=bins, include_lowest=True, precision=6,
+                 labels=None if interval_labels else list(range(1, bins+1)))
+    result = df.copy(deep=True)
+    # 文本标签便于跨 CSV/Excel/报告导出；pd.NA 不转换成字符串 "nan"。
+    result[name] = cut.astype("string")
+    return result
+
+
+def cross_categorical_columns(df: pd.DataFrame, first: str, second: str,
+                               output_column: str | None = None, separator: str = " × ") -> pd.DataFrame:
+    """两个分类值转义后组合，任一值缺失则新值缺失；原数据不变。"""
+    if not isinstance(df, pd.DataFrame) or df.empty or not df.columns.is_unique:
+        raise ValueError("请先导入非空且字段名唯一的数据。")
+    if first not in df or second not in df or first == second:
+        raise ValueError("请选择两个不同的分类字段。")
+    if any(is_numeric_dtype(df[c]) and not is_bool_dtype(df[c]) for c in (first, second)):
+        raise ValueError("特征交叉需要分类字段；请先将连续数值分箱。")
+    name = output_column if output_column is not None else f"{first}_{second}"
+    if not isinstance(name, str) or not name.strip() or name in df:
+        raise ValueError("新列名不能为空或与现有列重名。")
+    if not isinstance(separator, str) or not separator or "\\" in separator:
+        raise ValueError("交叉分隔符不能为空或含反斜杠。")
+    def escaped(series):
+        return series.astype('string').str.replace('\\', '\\\\', regex=False).str.replace(separator, '\\'+separator, regex=False)
+    result = df.copy(deep=True)
+    result[name] = escaped(df[first]) + separator + escaped(df[second])
+    return result
+
+
 def analyze_sentiment(frame: pd.DataFrame, column: str):
     """使用 SnowNLP 为中文文本追加分数与标签；返回副本及标签计数。"""
     if not isinstance(frame, pd.DataFrame) or frame.empty or not frame.columns.is_unique or column not in frame.columns:
