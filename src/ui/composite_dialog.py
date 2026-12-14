@@ -3,7 +3,7 @@ import tkinter as tk
 from tkinter import ttk
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 from src.ui.field_selectors import FieldPicker
-from src.core.composite_charts import PANEL_TYPES, AGGREGATIONS
+from src.core.composite_charts import PANEL_TYPES, AGGREGATIONS, DISTRIBUTION_KINDS
 from src.core.chart_generator import generate_chart
 
 
@@ -26,6 +26,8 @@ class ChartSpecPanel:
             ttk.Label(self.frame, text=label, style="Muted.TLabel").grid(row=row*2, column=0, sticky="w", pady=(4, 2))
             if role in {"kind", "agg"}:
                 widget = ttk.Combobox(self.frame, textvariable=var, values=list(PANEL_TYPES) if role == "kind" else list(AGGREGATIONS), state="readonly", width=20)
+                if role == "kind": self.kind_combo = widget
+                else: self.aggregation_combo = widget
             else:
                 widget = FieldPicker(self.frame, app, var, optional=role != "x")
                 widget.configure(values=([""] if role != "x" else [])+cols)
@@ -37,7 +39,13 @@ class ChartSpecPanel:
         self.update()
 
     def update(self):
+        distribution = PANEL_TYPES.get(self.kind.get()) in DISTRIBUTION_KINDS
+        if distribution:
+            self.aggregation.set("不聚合")
+        self.aggregation_combo.configure(state="disabled" if distribution else "readonly")
         for widget, role in self.pickers:
+            if role == "x":
+                widget.set_reasons({c: "箱线图/小提琴图的 X 轴需要分类字段（非数值）" for c in widget.values if c in self.numeric} if distribution else {}, choose=True)
             if role == "y" or role == "color":
                 widget.set_reasons({c: "请选择数值字段" for c in widget.values if c and c not in self.numeric}, choose=False)
             if role == "color":
@@ -74,7 +82,7 @@ class CompositeDialog:
             ttk.Checkbutton(options, text=text, variable=var).grid(row=row, column=0, sticky="w")
         self.generate_button = ttk.Button(content, text="生成图表", style="Primary.TButton", command=lambda: app.guard(self.generate))
         self.generate_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
-        self.note = tk.StringVar(value="不选 Y 按记录数；数值 Colorbar 用同组均值，文本长标签自动倾斜。")
+        self.note = tk.StringVar(value="箱线/小提琴保留原始分布，叠加散点自动抖动；含条形图统一横向，双数值轴改为下/上 X 轴。")
         ttk.Label(content, textvariable=self.note, style="Muted.TLabel", wraplength=app.px(640)).grid(row=4, column=0, columnspan=2, sticky="ew", pady=6)
         self.win.protocol("WM_DELETE_WINDOW", self.close); app._apply_native_theme(self.win)
 

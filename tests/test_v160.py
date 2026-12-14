@@ -64,6 +64,7 @@ class CompositeTests(unittest.TestCase):
         for spec in ({**a,'x':'wrong'},{**a,'y':'g'},{**a,'aggregation':'bad'},{**a,'hue':'g'},{**a,'kind':'pie'}):
             with self.assertRaises(ValueError):generate_combo_chart(data(),spec,b)
         with self.assertRaises(ValueError):generate_chart(data(),'combo','')
+        # 横向条形在新版本允许组合；此处仍锁住混合数值/分类坐标的不合法配置。
         with self.assertRaises(ValueError):generate_combo_chart(data(),{'kind':'barh','x':'g'},b)
         with self.assertRaises(ValueError):generate_subplot_chart(data(),{'kind':'bar','x':'g'},b,share_x=True)
     def test_empty_missing_and_duplicate_index(self):

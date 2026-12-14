@@ -707,6 +707,26 @@ def run(report: Path) -> int:
                                    "subplot_axes": 2, "bar_labels": 6, "counts": [50, 50, 50],
                                    "async_ui": True, "exports": "PNG/JPG/SVG/DOCX/MD"}
         result["checks"].append("1.6.0 / grouped aggregation / async combo scatter-line + twinY + means + Colorbar / 1x2 count-mean bar labels / PNG-JPG-SVG-DOCX-MD")
+        # 1.6.1：七种配置与原始 150 点抖动在冻结 EXE 中实际运行。
+        from src.core.composite_charts import PANEL_TYPES
+        assert len(PANEL_TYPES) == 7
+        app.kind_var.set("组合叠加图"); app.open_composite(); dialog = app.composite_dialog
+        dialog.left.kind.set("箱线图"); dialog.left.x.set(columns[-1]); dialog.left.y.set(columns[2])
+        dialog.right.kind.set("散点图"); dialog.right.x.set(columns[-1]); dialog.right.y.set(columns[2])
+        dialog.dual_y.set(False); dialog.generate_button.invoke(); wait_v110()
+        fig = app.figure
+        dots = next(c for c in fig.axes[0].collections if c.get_zorder() == 3)
+        assert len(dots.get_offsets()) == 150 and fig.dataomni_composite["jitter"]
+        assert len(fig.dataomni_composite["secondary"]) == 150
+        for ext in ("png", "jpg", "svg"): save_chart(fig, out / f"v161-box-jitter.{ext}")
+        dialog.left.kind.set("小提琴图"); dialog.dual_y.set(True); dialog.generate_button.invoke(); wait_v110()
+        assert len(app.figure.axes) == 2 and app.figure.dataomni_composite["jitter"]
+        save_chart(app.figure, out / "v161-violin.png")
+        dialog.left.kind.set("面积图"); dialog.generate_button.invoke(); wait_v110()
+        save_chart(app.figure, out / "v161-area.png")
+        dialog.close()
+        result["mixed_v161"] = {"types": 7, "jitter_points": 150, "box_violin_area": True, "same_and_dual_axes": True}
+        result["checks"].append("1.6.1 / seven types / box and violin + 150 jitter observations / area / same and dual axes / PNG-JPG-SVG")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

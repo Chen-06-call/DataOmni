@@ -115,3 +115,7 @@ ModelResult 附加原始 class_labels，不改变既有指标和图表；保存�
 ## 1.6.0 组合叠加与双图对比
 
 CHART_TYPES 注册 combo/subplots；generate_chart 按显式 primary/secondary 配置分派，旧图无需新参数。composite_charts 隔离纯聚合与指定 Axes 绘图，chart_generator 重导出窄接口。每组内部角色字段避免用户同名字段冲突；聚合与缺失口径附于 Figure。CompositeDialog 在用户点击配置后懒创建，读取 Tk 参数后 run_job 后台生成，主线程 _present_chart；普通防抖不得覆盖独立配置图。Figure 同时承载双轴/Colorbar 或 1×2 子图，导出和报告复用原快照路径。旧普通图表汇总补充 max/min，历史旧 24 图测试锁定旧集合，新图由独立测试覆盖，不删除旧断言。
+
+## 1.6.1 七类型组合
+
+PANEL_TYPES 增加 area/box/violin，去除组合 barh 禁令。分布 _prepare 强制原始观测，组合分布+scatter 同样禁用散点预聚合；分类位置共享，局部 RNG jitter 只影响绘图坐标。Seaborn 传指定 Axes，分布底层 alpha=.6/zorder=1，显式图例代理，单点小提琴用观测点兜底。轴级 zorder 保证双轴交换层次时散点仍在上。横向组合自动统一方向，twiny 维护分类坐标一致；UI 提示下/上数值轴。
