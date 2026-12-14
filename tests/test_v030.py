@@ -27,7 +27,7 @@ def example():
 class ExtendedChartTests(unittest.TestCase):
     def test_all_24_charts_render_and_input_unchanged(self):
         data = example(); before = data.copy(deep=True)
-        legacy = {name: kind for name, kind in CHART_TYPES.items() if kind not in {"wordcloud", "combo", "subplots"}}
+        legacy = {name: kind for name, kind in CHART_TYPES.items() if kind not in {"wordcloud", "combo"}}
         self.assertEqual(len(legacy), 24)
         with tempfile.TemporaryDirectory() as directory:
             for name, kind in legacy.items():

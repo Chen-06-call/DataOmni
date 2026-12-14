@@ -236,28 +236,3 @@ def generate_combo_chart(df, primary, secondary, *, dual_y=True, mean_line=False
         figure.dataomni_report_name = title or "组合叠加图"
         figure.dataomni_chart_notice = "组合叠加图已生成，可保存高清图片或生成报告"
         return figure
-
-
-def generate_subplot_chart(df, left_spec, right_spec, *, share_x=False, share_y=False, data_labels=True, title=None, palette="tab10", colors=None):
-    """同一 Figure 的真实 1×2 Axes，左右独立聚合；共享分类轴使用统一类别顺序。"""
-    from src.core.chart_generator import _font, _colors
-    specs, tables = zip(_prepare(df, left_spec), _prepare(df, right_spec))
-    if (share_x or share_y) and (specs[0]["kind"] == "barh") != (specs[1]["kind"] == "barh"):
-        raise ValueError("共享坐标轴时不能混用横向条形图与纵向图表。")
-    shared_category_axis = (share_y if specs[0]["kind"] == "barh" else share_x)
-    shared_categories = _categories(list(tables)) if shared_category_axis else None
-    with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
-        figure = Figure(figsize=(12, 5.7), dpi=100, layout="constrained")
-        axes = figure.subplots(1, 2, sharex=share_x, sharey=share_y)
-        for i, (axis, spec, table, shade) in enumerate(zip(axes, specs, tables, _colors(palette, 2, colors))):
-            categories = shared_categories if shared_category_axis else _categories([table])
-            _draw(axis, spec, table, categories, shade, palette=palette, colors=colors, data_labels=data_labels)
-            operation = "记录数" if not spec.get("y") else normalize_aggregation(spec.get("aggregation")) or "原始值"
-            axis.set_title(spec.get("title") or f"{'左侧' if i == 0 else '右侧'} · {spec.get('y') or '分类数量'}（{operation}）", loc="left", pad=12)
-            if spec.get("hue"): axis.legend(title=str(spec["hue"]), fontsize=8)
-        figure.suptitle(title or "双图对比拼图", fontsize=13)
-        figure.supxlabel(f"左：{tables[0].attrs['notice']}\n右：{tables[1].attrs['notice']}" + ("；共享 Y 轴，请留意指标量纲" if share_y else ""), fontsize=8)
-        figure.dataomni_composite = {"kind": "subplots", "left": tables[0], "right": tables[1], "share_x": bool(share_x), "share_y": bool(share_y)}
-        figure.dataomni_report_name = title or "双图对比拼图"
-        figure.dataomni_chart_notice = "双图对比已生成，左右独立聚合，可保存高清图片或生成报告"
-        return figure

@@ -87,7 +87,7 @@ def copy_figure_to_clipboard(figure) -> None:
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         canvas = FigureCanvasAgg(figure)
         canvas.draw()
-        image = Image.frombytes("RGB", canvas.get_width_height(), canvas.buffer_rgba(), "raw", "RGBA")
+        image = Image.frombuffer("RGBA", canvas.get_width_height(), canvas.buffer_rgba(), "raw", "RGBA", 0, 1).convert("RGB")
         output = io.BytesIO()
         image.save(output, "BMP")
         dib = output.getvalue()[14:]

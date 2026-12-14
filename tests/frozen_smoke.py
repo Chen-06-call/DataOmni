@@ -103,7 +103,7 @@ def run(report: Path) -> int:
         extended_data = advanced.assign(score=[1., 3., 2., 5., 4., 6.])
         old_kinds = {"pie", "bar", "hist", "box", "scatter", "violin", "bubble"}
         for label, kind in CHART_TYPES.items():
-            if kind in old_kinds | {"wordcloud", "combo", "subplots"}: continue
+            if kind in old_kinds | {"wordcloud", "combo"}: continue
             figure = generate_chart(extended_data, kind, "category" if kind in CATEGORY_X else "age",
                                     "income" if kind in Y_KINDS else None,
                                     features=["age", "income", "score"],
@@ -694,25 +694,8 @@ def run(report: Path) -> int:
         for ext in ("png", "jpg", "svg"):
             save_chart(app.figure, out / f"v160-combo.{ext}", dpi=100)
         dialog.close()
-        app.kind_var.set("双图对比拼图"); app.open_composite(); dialog = app.composite_dialog
-        dialog.left.x.set(columns[-1]); dialog.left.y.set("")
-        dialog.right.x.set(columns[-1]); dialog.right.y.set(columns[2]); dialog.right.aggregation.set("平均值")
-        dialog.share_x.set(True); dialog.generate_button.invoke(); wait_v110()
-        fig = app.figure
-        assert len(fig.axes) == 2
-        assert fig.dataomni_composite["left"].value.tolist() == [50, 50, 50]
-        assert sum(len(ax.texts) for ax in fig.axes) == 6
-        assert fig.axes[0].get_shared_x_axes().joined(*fig.axes)
-        for ext in ("png", "jpg", "svg"):
-            save_chart(fig, out / f"v160-subplots.{ext}", dpi=100)
-        exporter = ReportExporter(app.session, chart_paths=[(fig.dataomni_report_name, out / "v160-subplots.png")])
-        word = exporter.export(out / "v160-subplots.docx"); md = exporter.export(out / "v160-subplots.md")
-        assert len(Document(word).inline_shapes) == 1 and "双图对比拼图" in md.read_text(encoding="utf-8")
-        dialog.close()
-        result["composite_v160"] = {"combo_axes": 3, "colorbar": True, "mean_lines": 2,
-                                   "subplot_axes": 2, "bar_labels": 6, "counts": [50, 50, 50],
-                                   "async_ui": True, "exports": "PNG/JPG/SVG/DOCX/MD"}
-        result["checks"].append("1.6.0 / grouped aggregation / async combo scatter-line + twinY + means + Colorbar / 1x2 count-mean bar labels / PNG-JPG-SVG-DOCX-MD")
+        result["composite_v160"] = {"combo_axes": 3, "colorbar": True, "mean_lines": 2, "async_ui": True}
+        result["checks"].append("1.6.0 / grouped aggregation / async combo scatter-line + twinY + means + Colorbar")
         # 1.6.1：七种配置与原始 150 点抖动在冻结 EXE 中实际运行。
         from src.core.composite_charts import PANEL_TYPES
         assert len(PANEL_TYPES) == 7
@@ -839,6 +822,33 @@ def run(report: Path) -> int:
             root.update();time.sleep(.01);assert time.monotonic()<deadline
         assert app.session.current is baseline
         result['checks'].append('1.10.0 / native OLE registered / page >1000 / sort-hide / pivot-heatmap / isolated cancel')
+        # 1.10.1: real batch job, unchanged Figures, grid, export/report and invalidation.
+        from src.core.chart_generator import CHART_TYPES
+        assert not any('双图对比' in label for label in CHART_TYPES)
+        mv = app.multi_views
+        mv.add_spec('bar', {'x':'group'}, '分类频次')
+        mv.add_spec('scatter', {'x':'id', 'y':'value'}, '数值关系')
+        mv.add_spec('line', {'x':'id', 'y':'value'}, '趋势')
+        mv.compose.set(True);mv.layout.set('2x2');mv.generate();wait_v110()
+        assert len(mv.views)==4
+        figures=[v.figure for v in mv.views]
+        for index in (3,1,2,0,3):
+            mv.show(index);root.update()
+            assert app.figure is figures[index] and app.figure.axes
+        assert app.figure.dataomni_multi_grid['rows']==2
+        import ctypes
+        app.copy_chart();wait_v110()
+        assert ctypes.windll.user32.IsClipboardFormatAvailable(8),app.status_var.get()
+        for ext in ('png','jpg','svg'): save_chart(app.figure,out/f'v1101-grid.{ext}',dpi=120)
+        mv.show(0);mv.include.set(True);mv.pin_report();mv.show(3)
+        exporter=ReportExporter(app.session,chart_paths=[('综合拼图',out/'v1101-grid.png')])
+        doc=exporter.export(out/'v1101-grid.docx');exporter.export(out/'v1101-grid.md')
+        assert len(Document(doc).inline_shapes)==1
+        mv.delete();assert len(mv.views)==3
+        app._loaded(app.session.current.copy(),'new import');wait_v110()
+        assert not mv.views and not mv.configs
+        result['multi_views_v1101']={'independent':3,'grid':'2x2','same_figure_switch':True,'exports':'PNG/JPG/SVG/DOCX/MD','invalidation':True,'real_clipboard':True}
+        result['checks'].append('1.10.1 / 3-view async batch / cached switch / optional 2x2 grid / exports and reports / delete and data invalidation')
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

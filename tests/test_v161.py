@@ -7,7 +7,7 @@ from unittest.mock import patch
 import numpy as np,pandas as pd
 from pandas.testing import assert_frame_equal
 from matplotlib.backends.backend_agg import FigureCanvasAgg
-from src.core.chart_generator import generate_combo_chart,generate_subplot_chart,save_chart
+from src.core.chart_generator import generate_combo_chart,save_chart
 from src.core.composite_charts import PANEL_TYPES
 from src.ui.main_gui import DataOmniApp
 
@@ -65,13 +65,12 @@ class MixedTests(unittest.TestCase):
   fig=generate_combo_chart(sample(),spec('barh'),spec('box'),mean_line=True)
   self.assertTrue(fig.dataomni_composite['horizontal']);self.assertTrue(fig.axes[0].get_shared_y_axes().joined(*fig.axes))
   self.assertFalse(fig.axes[0].get_shared_x_axes().joined(*fig.axes));self.assertIn('下/上',fig._supxlabel.get_text());fig.clear()
- def test_area_exports_and_distributions_in_subplots(self):
+ def test_area_and_distribution_exports(self):
   with tempfile.TemporaryDirectory() as temp:
    for kind in ('area','box','violin','barh'):
     fig=generate_combo_chart(sample(),spec(kind),spec('scatter'))
     for ext in ('png','jpg','svg'):save_chart(fig,Path(temp)/f'{kind}.{ext}');self.assertGreater((Path(temp)/f'{kind}.{ext}').stat().st_size,1000)
     fig.clear()
-   fig=generate_subplot_chart(sample(),spec('box'),spec('violin'),share_x=True);FigureCanvasAgg(fig).draw();self.assertEqual(len(fig.axes),2);fig.clear()
 
 class MixedUITests(unittest.TestCase):
  def setUp(self):

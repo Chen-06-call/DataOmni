@@ -65,35 +65,43 @@ class ChartSpecPanel:
 class CompositeDialog:
     def __init__(self, app, kind):
         self.app, self.kind = app, kind
-        self.win = tk.Toplevel(app.root); self.win.title("组合叠加图" if kind == "combo" else "双图对比拼图")
+        self.win = tk.Toplevel(app.root); self.win.title("组合叠加图")
         self.win.transient(app.root)
         self.win.geometry(f"{app.px(700)}x{app.px(675)}+{app.root.winfo_rootx()+app.px(35)}+{app.root.winfo_rooty()+app.px(20)}")
         self.win.minsize(app.px(620), app.px(640)); self.win.columnconfigure(0, weight=1); self.win.rowconfigure(0, weight=1)
         content = ttk.Frame(self.win, padding=12); content.grid(row=0, column=0, sticky="nsew")
         content.columnconfigure(0, weight=1); content.columnconfigure(1, weight=1)
         ttk.Label(content, text=self.win.title(), style="Section.TLabel").grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 8))
-        self.left = ChartSpecPanel(content, app, "主图（左 Y 轴）" if kind == "combo" else "左侧图表", default_kind="散点图" if kind == "combo" else "柱状图", default_y=kind == "combo", default_agg="不聚合" if kind == "combo" else "计数")
-        self.right = ChartSpecPanel(content, app, "副图（右 Y 轴可选）" if kind == "combo" else "右侧图表", default_kind="折线图" if kind == "combo" else "柱状图", default_y=True)
+        self.left = ChartSpecPanel(content, app, "主图（左 Y 轴）", default_kind="散点图", default_y=True, default_agg="不聚合")
+        self.right = ChartSpecPanel(content, app, "副图（右 Y 轴可选）", default_kind="折线图", default_y=True)
         self.left.frame.grid(row=1, column=0, sticky="nsew", padx=(0, 5)); self.right.frame.grid(row=1, column=1, sticky="nsew", padx=(5, 0))
         options = ttk.Frame(content); options.grid(row=2, column=0, columnspan=2, sticky="ew", pady=8)
         self.dual_y = tk.BooleanVar(value=True); self.mean_line = tk.BooleanVar(value=False)
-        self.share_x = tk.BooleanVar(); self.share_y = tk.BooleanVar(); self.data_labels = tk.BooleanVar(value=True)
-        for row, (text, var) in enumerate((("使用双 Y 轴（主图左，副图右）", self.dual_y), ("添加总体均值水平参考线", self.mean_line)) if kind == "combo" else (("共享 X 轴", self.share_x), ("共享 Y 轴（留意不同指标量纲）", self.share_y), ("柱状图显示数据标签", self.data_labels))):
+        for row, (text, var) in enumerate((("使用双 Y 轴（主图左，副图右）", self.dual_y), ("添加总体均值水平参考线", self.mean_line))):
             ttk.Checkbutton(options, text=text, variable=var).grid(row=row, column=0, sticky="w")
         self.generate_button = ttk.Button(content, text="生成图表", style="Primary.TButton", command=lambda: app.guard(self.generate))
         self.generate_button.grid(row=3, column=0, columnspan=2, sticky="ew", pady=(4, 0))
+        self.batch_button = ttk.Button(content, text="＋ 添加到批量配置", command=lambda: app.guard(self.add_to_batch))
+        self.batch_button.grid(row=4, column=0, columnspan=2, sticky="ew", pady=4)
         self.note = tk.StringVar(value="箱线/小提琴保留原始分布，叠加散点自动抖动；含条形图统一横向，双数值轴改为下/上 X 轴。")
-        ttk.Label(content, textvariable=self.note, style="Muted.TLabel", wraplength=app.px(640)).grid(row=4, column=0, columnspan=2, sticky="ew", pady=6)
+        ttk.Label(content, textvariable=self.note, style="Muted.TLabel", wraplength=app.px(640)).grid(row=5, column=0, columnspan=2, sticky="ew", pady=6)
         self.win.protocol("WM_DELETE_WINDOW", self.close); app._apply_native_theme(self.win)
 
-    def generate(self):
+    def snapshot(self):
         frame = self.app.session.current
         if frame is None: raise ValueError("请先导入数据。")
         primary, secondary = self.left.snapshot(), self.right.snapshot()
-        params = dict(primary=primary, secondary=secondary, dual_y=self.dual_y.get(), mean_line=self.mean_line.get(),
-                      share_x=self.share_x.get(), share_y=self.share_y.get(), data_labels=self.data_labels.get(),
+        return dict(primary=primary, secondary=secondary, dual_y=self.dual_y.get(), mean_line=self.mean_line.get(),
                       title=self.app.chart_title_var.get().strip() or None, palette=self.app.chart_palette_var.get(),
                       colors=[c.strip() for c in self.app.custom_colors_var.get().split(",") if c.strip()] or None)
+
+    def add_to_batch(self):
+        self.app.multi_views.add_spec('combo', dict(x='', **self.snapshot()), '组合叠加图')
+        self.note.set('已添加到多视图配置，可关闭本窗口继续添加其他图表。')
+
+    def generate(self):
+        frame = self.app.session.current
+        params = self.snapshot()
         self.generate_button.configure(state="disabled"); self.note.set("正在聚合与生成图表…")
         def finish(fig):
             self.app._present_chart(fig, select_tab=True)

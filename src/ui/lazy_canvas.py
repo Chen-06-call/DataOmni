@@ -21,18 +21,38 @@ class LazyFigureCanvasTkAgg(FigureCanvasTkAgg):
         self.get_tk_widget().bind('<Map>',self._mapped,add=True)
         self.get_tk_widget().bind('<Destroy>',self._destroyed,add=True)
 
+    def draw_idle(self):
+        if self._idle_draw_id:return
+        def draw():
+            try:self.draw()
+            finally:self._idle_draw_id=None
+        # Existing charts can receive two Configure events while table controls
+        # collapse. Coalesce them over one display frame before rasterizing.
+        self._idle_draw_id=(self._tkcanvas.after(16,draw) if self.render_count
+                            else self._tkcanvas.after_idle(draw))
+
     def draw(self):
         if not self.get_tk_widget().winfo_exists():return
         if not self.get_tk_widget().winfo_ismapped():
             self.pending_draw=True;return
+        # Mapping an unchanged cached chart can reuse its Agg buffer. Notebook
+        # layout may subsequently resize it; only that final size needs a draw.
+        size=tuple(self.get_width_height())
+        if self.render_count and not self.figure.stale and getattr(self,'_rendered_size',None)==size:
+            self.pending_draw=False;self.blit();return
         self.pending_draw=False;self.render_count+=1
         super().draw()
+        self._rendered_size=size
 
     def _mapped(self,event):
         if self.pending_draw:self.draw_idle()
 
     def _destroyed(self,event):
         if event.widget is not self.get_tk_widget():return
+        if self._idle_draw_id is not None:
+            try:self._tkcanvas.after_cancel(self._idle_draw_id)
+            except tk.TclError:pass
+            self._idle_draw_id=None
         root=self._binding_root
         if root is None:return
         bindings=self._root_bindings;self._root_bindings={};self._binding_root=None

@@ -54,6 +54,7 @@ class BackgroundJobs:
                     if ticket['cancel'].is_set(): raise TaskCancelled()
                     ticket['phase'] = '后台计算中'
                     self._job_local.session = snapshot
+                    self._job_local.ticket = ticket
                     payload = work()
                     ticket['phase'] = '准备呈现结果'
                     if ticket['cancel'].is_set(): raise TaskCancelled()
@@ -63,8 +64,18 @@ class BackgroundJobs:
                 self.results.put((ticket, False, (exc,payload), on_success, None))
             finally:
                 if hasattr(self._job_local,'session'): del self._job_local.session
+                if hasattr(self._job_local,'ticket'): del self._job_local.ticket
         thread = threading.Thread(target=worker,daemon=True,name=f'DataOmni-job-{ticket["id"]}')
         ticket['thread'] = thread; thread.start()
+
+    def job_cancelled(self):
+        ticket = getattr(self._job_local, 'ticket', None)
+        return ticket is not None and ticket['cancel'].is_set()
+
+    def job_progress(self, done, total, name):
+        ticket = getattr(self._job_local, 'ticket', None)
+        if ticket is not None:
+            ticket['phase'] = f'{done}/{total}（{done/total:.0%}）· {name}'
 
     def _tick_job(self):
         self._job_timer = None
@@ -105,7 +116,7 @@ class BackgroundJobs:
                     previous_status = self.status_var.get()
                     completion = callback(payload)
                     if not self.busy:
-                        if isinstance(completion,str): self.status_var.set(completion)
+                        if isinstance(completion,str) and completion: self.status_var.set(completion)
                         elif self.status_var.get() == previous_status:
                             self.status_var.set(self._preview_status(ticket['label']+'完成'))
                 except Exception as exc:

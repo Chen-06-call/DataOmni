@@ -42,11 +42,11 @@ def main():
             capture('01_combo_configuration_1440x900.png',d)
             d.generate_button.invoke();assert app.busy;wait();evidence['combo']={'means':app.figure.dataomni_composite['means'],'axes':len(app.figure.axes),'colorbar':color,'left_y':z,'right_y':y};d.close()
             capture('02_combo_scatter_line_colorbar_1440x900.png');save_reports('iris_combo')
-            app.kind_var.set('双图对比拼图');app.open_composite();d=app.composite_dialog
-            d.left.x.set(group);d.left.y.set('');d.left.aggregation.set('计数');d.right.x.set(group);d.right.y.set(z);d.right.aggregation.set('平均值');d.share_x.set(True);d.data_labels.set(True)
-            capture('03_subplots_configuration_1440x900.png',d)
-            d.generate_button.invoke();wait();evidence['subplots']={'counts':app.figure.dataomni_composite['left'].value.tolist(),'means':app.figure.dataomni_composite['right'].value.tolist(),'axes':len(app.figure.axes),'labels':sum(len(ax.texts) for ax in app.figure.axes)};d.close()
-            capture('04_subplots_counts_means_labels_1440x900.png');save_reports('iris_subplots')
+            mv=app.multi_views
+            mv.add_spec('bar',{'x':group},'分类数量')
+            mv.add_spec('bar',{'x':group,'y':z,'aggregation':'mean'},'分类均值')
+            mv.compose.set(True);mv.layout.set('1x2');mv.generate();wait();mv.show(2)
+            capture('03_multiview_grid_1440x900.png');save_reports('iris_grid')
             for theme in ('ibm_light','ibm_dark','warm_light','warm_dark'):app.set_theme(theme);root.update()
             app.set_theme('ibm_light');pd.testing.assert_frame_equal(data,app.session.current);assert not errors;evidence['callback_errors']=errors;evidence['data_unchanged']=True
             (out/'ui-evidence.json').write_text(json.dumps(evidence,ensure_ascii=False,indent=2),encoding='utf-8');print(json.dumps(evidence,ensure_ascii=False,indent=2))

@@ -11,7 +11,7 @@ from pandas.api.types import is_numeric_dtype, is_bool_dtype
 from sklearn.decomposition import PCA
 from sklearn.preprocessing import StandardScaler
 from src.core.composite_charts import (aggregate_chart_data, generate_combo_chart,
-                                       generate_subplot_chart, normalize_aggregation)
+                                       normalize_aggregation)
 
 CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线图": "box", "散点图": "scatter",
                "小提琴图": "violin", "气泡图": "bubble",
@@ -20,7 +20,7 @@ CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线
                "相关性热力图": "heatmap", "散点矩阵图": "pairplot", "雷达图": "radar", "树状图": "treemap",
                "密度图": "kde", "累积分布图": "ecdf", "抖动散点图": "strip", "蜂群图": "swarm",
                "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud",
-               "组合叠加图": "combo", "双图对比拼图": "subplots"}
+               "组合叠加图": "combo"}
 
 
 def _category_frequency(frame, column):
@@ -248,18 +248,15 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
                    size: str | None = None, hue: str | None = None,
                    features=None, aggregation=None, max_words=200, background_color="white",
                    primary=None, secondary=None, dual_y=True, mean_line=False,
-                   share_x=False, share_y=False, data_labels=True) -> Figure:
+                   data_labels=True) -> Figure:
     kind = CHART_TYPES.get(kind, kind)
     if kind not in CHART_TYPES.values():
         raise ValueError("不支持的图表类型。")
-    if kind in {"combo", "subplots"}:
+    if kind == "combo":
         if primary is None or secondary is None:
-            raise ValueError("请配置主图/副图或左侧/右侧的图表类型与字段。")
-        if kind == "combo":
-            return generate_combo_chart(frame, primary, secondary, dual_y=dual_y, mean_line=mean_line,
-                                        title=title, palette=palette, colors=colors)
-        return generate_subplot_chart(frame, primary, secondary, share_x=share_x, share_y=share_y,
-                                      data_labels=data_labels, title=title, palette=palette, colors=colors)
+            raise ValueError("请配置主图/副图的图表类型与字段。")
+        return generate_combo_chart(frame, primary, secondary, dual_y=dual_y, mean_line=mean_line,
+                                    title=title, palette=palette, colors=colors)
     if aggregation is not None:
         aggregation = normalize_aggregation(aggregation)
     if kind == "wordcloud":
@@ -418,7 +415,7 @@ def perform_pca_and_plot(df, feature_cols, n_components=2, color_col=None):
                 label_axis.labelpad = 2
         axis.set_title(f"PCA {n_components}D 降维分析 · 标准化特征", pad=16)
         notice = f"共生成{n_components}个主成分，累计方差解释率：{ratios.sum():.2%}"
-        figure.supxlabel(notice + f"\n有效样本 {len(clean):,}/{len(df):,} · 略过缺失/非有限值 {int((~valid).sum()):,} 行 · 绘制 {len(draw_positions):,} 点", fontsize=9, y=.02 if n_components == 3 else .01)
+        figure.supxlabel(notice + f"\n有效样本 {len(clean):,}/{len(df):,} · 略过缺失/非有限值 {int((~valid).sum()):,} 行 · 绘制 {len(draw_positions):,} 点", fontsize=9, **({'y':.02} if n_components == 3 else {}))
         figure.dataomni_pca = {"features": features, "explained_variance_ratio": ratios,
                                "scores": scores, "valid_positions": np.flatnonzero(valid),
                                "draw_positions": draw_positions, "n_components": n_components}

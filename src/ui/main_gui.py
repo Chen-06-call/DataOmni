@@ -39,6 +39,7 @@ from src.core.data_session import DataSession
 from src.core.file_converter import (detect_encoding, excel_sheets, export_data, read_file,
                             read_text, summarize_data)
 from src.ui.model_gui import ModelPanel
+from src.ui.multi_view_panel import MultiViewController
 from src.core.optimization_support import copy_figure_to_clipboard, compare_quality, export_operation_log, records_frame
 from src.ui.ui_theme import DEFAULT_THEME, THEMES, load_theme, load_preferences
 from src.version import __version__
@@ -336,6 +337,9 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if hasattr(self, "help_frame"):
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
+        if hasattr(self, "multi_views"):
+            self.multi_views.checks.apply_theme()
+            for view in self.multi_views.views: self._theme_figure(view.figure)
         if hasattr(self, "missing_panel"): self.missing_panel.apply_theme()
         if getattr(self, "pca_dialog", None) is not None and self.pca_dialog.win.winfo_exists():
             self.pca_dialog.apply_theme()
@@ -717,7 +721,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         stack(self.pca_button, pady=(0, 6))
         self.composite_options = ttk.Frame(viz_page)
         stack(self.composite_options, pady=(0, 6))
-        stack(ttk.Label(self.composite_options, text="分别配置两张图的类型、字段与聚合方式。", style="Muted.TLabel", wraplength=px(280)))
+        stack(ttk.Label(self.composite_options, text="配置组合叠加的主图、副图与聚合方式。", style="Muted.TLabel", wraplength=px(280)))
         self.composite_button = self._button(self.composite_options, "配置主图 / 副图", self.open_composite, rule="data")
         stack(self.composite_button, pady=4)
         self.dashboard_button = self._button(viz_page, "📊 生成网页交互看板", lambda: self.guard(self.generate_dashboard), rule="data", primary=True)
@@ -801,6 +805,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
             variable.trace_add("write", self._chart_colors_changed)
         self.draw_button = self._button(viz_page, "生成图表", self.draw_chart, rule="chart_draw", primary=True)
         stack(self.draw_button, pady=8)
+        self.multi_views = MultiViewController(self, viz_page)
         stack(self._button(viz_page, "保存图表图片", self.save_figure, rule="figure"))
         stack(self._button(viz_page, "复制图表到剪贴板", self.copy_chart, rule="figure"), pady=(6, 0))
         stack(ttk.Label(viz_page, text="图表样式（修改后自动预览）", style="Section.TLabel"), pady=(14, 4))
@@ -843,7 +848,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self.tabs.add(panel, text=text)
         self.preview_tab.columnconfigure(0, weight=1)
         self.preview_tab.rowconfigure(1, weight=1)
-        preview_heading = ttk.Frame(self.preview_tab)
+        self.preview_heading = preview_heading = ttk.Frame(self.preview_tab)
         preview_heading.grid(row=0, column=0, sticky="ew", pady=(0, px(8)))
         preview_heading.columnconfigure(0, weight=1)
         ttk.Label(preview_heading, text="数据预览 · 分析使用完整数据", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
@@ -907,9 +912,12 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self.frequency_tree = self._tree(text_holder)
         self.data_tree.bind("<Double-1>", self._header_double_click, add=True)
         self.chart_tab.columnconfigure(0, weight=1)
-        self.chart_tab.rowconfigure(0, weight=1)
+        self.chart_tab.rowconfigure(0, weight=0)
+        self.chart_tab.rowconfigure(1, weight=1)
+        self.multi_views.attach_chart_bar(self.chart_tab)
         self.chart_empty = ttk.Label(self.chart_tab, text="选择图表类型和字段，然后点击「生成图表」。", style="Muted.TLabel", anchor="center")
-        self.chart_empty.grid(row=0, column=0, sticky="nsew")
+        self.chart_empty.grid(row=1, column=0, sticky="nsew")
+        self.preview_tabs.bind("<<NotebookTabChanged>>", self._preview_tab_changed, add=True)
         self.log_tab.columnconfigure(0, weight=1)
         self.log_tab.rowconfigure(0, weight=1)
         self.log = tk.Text(self.log_tab, wrap="word", state="disabled", bg=self.colors["canvas"], fg=self.colors["ink"],
@@ -1075,6 +1083,14 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self.preview_custom_entry.configure(state="normal" if self.preview_range_var.get() == "自定义" else "disabled")
         self.preview_navigation.render()
 
+    def _preview_tab_changed(self, _event=None):
+        # Table tools have no action on a chart. Give multi-view grids the whole
+        # result height; selecting the data tab restores all controls unchanged.
+        if self.preview_tabs.select() == str(self.chart_tab):
+            self.preview_heading.grid_remove()
+        else:
+            self.preview_heading.grid()
+
     def _focus_search(self):
         self.show_workbench()
         self.tabs.select(self.preview_tab)
@@ -1179,6 +1195,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self.advanced_panel.sync()
         if hasattr(self, "missing_panel"): self.missing_panel.sync()
         if hasattr(self, "pivot_panel"): self.pivot_panel.sync()
+        if hasattr(self, "multi_views"): self.multi_views.sync()
         if self.batch_dialog is not None and self.batch_dialog.win.winfo_exists(): self.batch_dialog.sync()
         if self.database_dialog is not None and self.database_dialog.win.winfo_exists(): self.database_dialog.sync()
         if hasattr(self, "preview_navigation"):
@@ -1217,16 +1234,18 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self._chart_preview_after = None
         if self.canvas:
             # Figure.clear 会通知工具栏，必须在销毁 Tk 控件前执行。
-            self.figure.clear()
+            cached = hasattr(self, "multi_views") and self.multi_views.owns(self.figure)
+            if not cached: self.figure.clear()
             # draw_idle 由 Tk after_idle 调度；在销毁控件前用公开 API 完成待绘制任务。
             # 否则测试/程序快速退出时 Tcl 仍可能调用已经删除的 idle_draw 命令。
             self.canvas.get_tk_widget().update_idletasks()
             self.toolbar.destroy()
             self.canvas.get_tk_widget().destroy()
+            if cached: FigureCanvasAgg(self.figure)
         self.canvas = self.figure = self.toolbar = None
         self.text_analysis = None
         if hasattr(self, "frequency_tree"): self._fill_tree(self.frequency_tree, pd.DataFrame(columns=["词语", "词频"]))
-        self.chart_empty.grid(row=0, column=0, sticky="nsew")
+        self.chart_empty.grid(row=1, column=0, sticky="nsew")
 
     def refresh(self):
         frame = self.session.current
@@ -1239,6 +1258,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
                 self.refresh()
             self.run_job("刷新数据概览 · Loading", lambda: prepare_summary(frame), ready)
             return
+        if hasattr(self, "multi_views"): self.multi_views.invalidate()
         if hasattr(self, "missing_panel"): self.missing_panel.invalidate()
         # Listbox 在 disabled 状态下连程序插入也忽略；提交成功后先恢复状态再刷新。
         self._sync_controls()
@@ -1549,7 +1569,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if self.session.current is None: raise ValueError("请先导入数据。")
         from src.ui.composite_dialog import CompositeDialog
         kind = CHART_TYPES[self.kind_var.get()]
-        if kind not in {"combo", "subplots"}: raise ValueError("请先选择组合叠加图或双图对比拼图。")
+        if kind not in {"combo"}: raise ValueError("请先选择组合叠加图。")
         previous = getattr(self, "composite_dialog", None)
         if previous is not None and previous.win.winfo_exists(): previous.close()
         self.composite_dialog = CompositeDialog(self, kind)
@@ -1637,9 +1657,9 @@ class DataOmniApp(BackgroundJobs, TableTools):
             frame = self.session.current
             columns = list(frame.columns) if frame is not None else []
             multi = kind in MULTI_KINDS
-            composite = kind in {"combo", "subplots"}
+            composite = kind in {"combo"}
             self.composite_options.grid() if composite else self.composite_options.grid_remove()
-            self.composite_button.configure(text="配置主图 / 副图" if kind == "combo" else "配置左侧 / 右侧图表")
+            self.composite_button.configure(text="配置主图 / 副图")
             words = kind == "wordcloud"
             available = text_columns(frame)
             self.kind_combo.set_reasons({"词云图 (Word Cloud)": "当前数据没有 object/string 文本列，词云暂不可用"} if not available else {}, choose=False)
@@ -1770,10 +1790,28 @@ class DataOmniApp(BackgroundJobs, TableTools):
             data = self.text_analysis.table()
             self.run_job("导出词频", lambda: export_data(data, path), lambda out: self.status_var.set("词频已导出："+str(out)))
 
+    def chart_config_snapshot(self):
+        kind = CHART_TYPES[self.kind_var.get()]
+        if kind == "wordcloud":
+            try: maximum = int(self.max_words_var.get())
+            except ValueError as exc: raise ValueError("最大词数应为整数。") from exc
+            return dict(x=self.text_var.get(), max_words=maximum, background_color=self.word_background_var.get(),
+                        title=self.chart_title_var.get().strip() or None, palette=self.chart_palette_var.get(),
+                        color=self.color_var.get().strip() or None,
+                        colors=[v.strip() for v in self.custom_colors_var.get().split(",") if v.strip()] or None)
+        return dict(x=self.x_var.get(), y=(self.y_var.get() or None) if kind in Y_KINDS else None,
+                    title=self.chart_title_var.get().strip() or None,
+                    xlabel=self.chart_xlabel_var.get().strip() or None, ylabel=self.chart_ylabel_var.get().strip() or None,
+                    palette=self.chart_palette_var.get(), color=self.color_var.get().strip() or None,
+                    colors=[v.strip() for v in self.custom_colors_var.get().split(",") if v.strip()] or None,
+                    size=self.size_var.get() if kind == "bubble" else None,
+                    hue=(self.hue_var.get() or None) if kind in HUE_KINDS else None,
+                    features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
+
     def _render_chart(self, *, select_tab=False):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
-        if CHART_TYPES[self.kind_var.get()] in {"combo", "subplots"}:
+        if CHART_TYPES[self.kind_var.get()] in {"combo"}:
             if select_tab: self.open_composite()
             return
         if CHART_TYPES[self.kind_var.get()] == "wordcloud":
@@ -1817,8 +1855,8 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self.word_note_var.set(f"有效文本 {self.text_analysis.valid_rows} 行；不同词语 {len(self.text_analysis.frequencies)} 个。右侧「词频分析」可查看。")
         self.canvas = FigureCanvasTkAgg(figure, master=self.chart_tab)
         self.toolbar = chart_toolbar(self.canvas, self.chart_tab, self)
-        self.toolbar.grid(row=1, column=0, sticky="ew")
-        self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+        self.toolbar.grid(row=2, column=0, sticky="ew")
+        self.canvas.get_tk_widget().grid(row=1, column=0, sticky="nsew")
         self._theme_figure(figure)
         self._apply_native_theme(self.chart_tab)
         self.canvas.draw_idle()
@@ -1827,12 +1865,13 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self.tabs.select(self.preview_tab)
             self.preview_tabs.select(self.chart_tab)
             self.status_var.set("图表已生成，可继续调整样式或导出")
+        self.multi_views.refresh_bar()
         self._sync_controls()
 
     def _schedule_chart_preview(self):
         if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
             return
-        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot"):
+        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot") or getattr(self.figure, "dataomni_cached_view", False):
             # 独立 PCA 配置的计算结果不能被普通图表参数防抖回调覆盖。
             return
         if self._chart_preview_after is not None:
@@ -1841,7 +1880,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
 
     def _preview_chart(self):
         self._chart_preview_after = None
-        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot")):
+        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot") or getattr(self.figure, "dataomni_cached_view", False)):
             return
         if self.busy:
             self._chart_preview_after = self.root.after(300, self._preview_chart)
@@ -1894,6 +1933,9 @@ class DataOmniApp(BackgroundJobs, TableTools):
         figures = []
         if self.figure is not None:
             figures.append((getattr(self.figure, "dataomni_report_name", None) or self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
+        for view in self.multi_views.views:
+            if view.report and view.figure is not self.figure:
+                figures.append((view.name, deepcopy(view.figure)))
         if self.missing_panel.figure is not None:
             figures.append(("缺失值诊断矩阵", deepcopy(self.missing_panel.figure)))
         if self.model_panel.result is not None:
@@ -1969,6 +2011,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if self._chart_preview_after is not None:
             self.root.after_cancel(self._chart_preview_after)
         self.root.after_cancel(self.poll_id)
+        if hasattr(self, "multi_views"): self.multi_views.clear(update_status=False)
         if self.figure:
             self._discard_chart()
         if hasattr(self, "model_panel"):
