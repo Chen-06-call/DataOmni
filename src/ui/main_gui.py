@@ -26,6 +26,7 @@ from tkinter import filedialog, messagebox, ttk, colorchooser
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from src.ui.lazy_canvas import LazyFigureCanvasTkAgg as FigureCanvasTkAgg
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
@@ -61,7 +62,13 @@ class WorkbenchFrame(ttk.Frame):
         self.rowconfigure(3, weight=1)
 
 
-class DataOmniApp:
+from src.ui.background_jobs import BackgroundJobs
+from src.ui.preview_navigation import PreviewNavigation
+from src.ui.file_drop import FileDropTarget, validate_drop_paths
+from src.ui.table_tools import TableTools
+
+
+class DataOmniApp(BackgroundJobs, TableTools):
     def __init__(self, root: tk.Tk, *, ui_scale=None):
         self.root = root
         # Tk 的物理 DPI 随 Windows 缩放变化。像素字体/边距也按同一倍率计算。
@@ -81,6 +88,7 @@ class DataOmniApp:
         self._search_positions = []
         self._search_index = -1
         self._search_keyword = None
+        self._init_jobs()
         self.session = DataSession()
         self.busy = False
         self.closed = False
@@ -121,6 +129,7 @@ class DataOmniApp:
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
         self._refresh_icons()
         self._sync_controls()
+        self.file_drop = FileDropTarget(self)
         self.poll_id = self.root.after(80, self._poll)
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         if sys.platform == "win32":
@@ -615,7 +624,7 @@ class DataOmniApp:
 
         import_page = self._scroll_page(self.import_tab)
         stack(ttk.Label(import_page, text="从数据文件开始", style="Section.TLabel"))
-        stack(ttk.Label(import_page, text="支持 CSV、XLSX、XLS；导入后会在右侧预览字段和缺失概览。",
+        stack(ttk.Label(import_page, text="支持 CSV、XLSX、XLS；可直接拖入本窗口，释放即可导入。多文件进入合并配置。",
                   style="Muted.TLabel", wraplength=px(280)), pady=(4, 14))
         stack(self._button(import_page, "选择数据文件", self.import_file, primary=True), pady=4)
         self.batch_import_button = self._button(import_page, "📁 批量导入与合并", lambda: self.guard(self.import_batch))
@@ -702,6 +711,8 @@ class DataOmniApp:
         self.kind_combo.configure(values=list(CHART_TYPES))
         self.controls.append((self.kind_combo, "data", "readonly"))
         stack(self.kind_combo, pady=8)
+        self.pivot_button = self._button(viz_page, "数据透视表", self.open_pivot, rule="data")
+        stack(self.pivot_button, pady=(0, 6))
         self.pca_button = self._button(viz_page, "🧬 PCA 降维分析", self.open_pca, rule="data")
         stack(self.pca_button, pady=(0, 6))
         self.composite_options = ttk.Frame(viz_page)
@@ -872,6 +883,10 @@ class DataOmniApp:
         inline(self.custom_header_button)
         self.restore_header_button = self._button(self.header_actions, "恢复原文", self.restore_headers, rule="data")
         inline(self.restore_header_button, padx=(px(6), 0))
+        self.filter_button = self._button(self.header_actions, "条件过滤", self.open_filter, rule="data")
+        inline(self.filter_button, padx=(px(6), 0))
+        self.clear_filter_button = self._button(self.header_actions, "清空筛选", self.clear_filters, rule="data")
+        inline(self.clear_filter_button, padx=(px(6), 0))
         self.preview_tabs = ttk.Notebook(self.preview_tab)
         self.preview_tabs.grid(row=1, column=0, sticky="nsew")
         self.preview_data_tab = ttk.Frame(self.preview_tabs, padding=(0, px(8), 0, 0))
@@ -884,6 +899,7 @@ class DataOmniApp:
             self.preview_tabs.add(panel, text=text)
         self.data_tree = self._tree(self.preview_data_tab)
         self.preview_interactions = PreviewInteractions(self, self.data_tree)
+        self.preview_navigation = PreviewNavigation(self, preview_heading)
         self.schema_tree = self._tree(self.schema_tab)
         ttk.Label(self.text_tab, text="词频预览前 100 项；完整词频可在可视化页导出。", style="Muted.TLabel").grid(row=0, column=0, sticky="w")
         text_holder = ttk.Frame(self.text_tab); text_holder.grid(row=1, column=0, sticky="nsew")
@@ -920,6 +936,10 @@ class DataOmniApp:
         self.update_badge = ttk.Button(status_surface, text="", style="Update.TButton", command=self.open_settings)
         self.update_badge.grid(row=0, column=1, sticky="e")
         self.update_badge.grid_remove()
+        self.cancel_task_button = ttk.Button(footer, text="取消任务", command=self.cancel_task)
+        self.cancel_task_button.grid(row=0, column=3, padx=(px(8), 0)); self.cancel_task_button.grid_remove()
+        self.task_progress_var = tk.StringVar()
+        ttk.Label(footer, textvariable=self.task_progress_var, style="Status.TLabel").grid(row=0, column=2, padx=px(8))
         self.spinner = ttk.Progressbar(footer, mode="indeterminate", length=px(100))
         self.spinner.grid(row=0, column=1, sticky="e")
         self.spinner.grid_remove()
@@ -994,13 +1014,14 @@ class DataOmniApp:
         tree.empty_state = empty
         return tree
 
-    def _fill_tree(self, tree, frame, *, source_start=0):
+    def _fill_tree(self, tree, frame, *, source_start=0, source_positions=None):
         preview = getattr(self, "preview_interactions", None) if tree is getattr(self, "data_tree", None) else None
         if preview is not None:
             preview.begin_render()
         frame = frame.head(MAX_PREVIEW_ROWS)
         tree.delete(*tree.get_children())
         ids = [f"c{i}" for i in range(len(frame.columns))]
+        tree.configure(displaycolumns='#all')
         tree.configure(columns=ids)
         font = tkfont.Font(root=self.root, family=self.font, size=-self.px(14))
         for ident, column in zip(ids, frame.columns):
@@ -1018,6 +1039,8 @@ class DataOmniApp:
             tree.insert("", "end", values=values, tags=("even" if i % 2 == 0 else "odd",))
         if preview is not None and self.session.current is not None:
             preview.finish_render(self.session.current, source_start)
+            if source_positions is not None:
+                preview.row_positions = dict(zip(tree.get_children(), map(int, source_positions)))
         tree.tag_configure("odd", background=self.colors["surface"])
         tree.tag_configure("even", background=self.colors["canvas"])
         if hasattr(tree, "refresh_guides"): tree.refresh_guides()
@@ -1030,7 +1053,7 @@ class DataOmniApp:
     def _preview_status(self, prefix):
         frame = self.session.current
         if frame is not None and len(frame) > MAX_PREVIEW_ROWS:
-            return prefix + " | 数据量较大，仅展示前 1000 行，不影响后续计算"
+            return prefix + " | 每页最多 1000 行，可翻页浏览全部数据，不影响后续计算"
         return prefix
 
     def _alignment_changed(self):
@@ -1050,11 +1073,7 @@ class DataOmniApp:
             return
         self.preview_custom_entry.state(["!invalid"])
         self.preview_custom_entry.configure(state="normal" if self.preview_range_var.get() == "自定义" else "disabled")
-        self._preview_window = None
-        self._fill_tree(self.data_tree, self.session.current.head(limit))
-        self.preview_tabs.tab(self.preview_data_tab, text="数据表 · " + self.preview_range_var.get())
-        if hasattr(self, "status_var"):
-            self.status_var.set(self._preview_status(f"预览 {min(limit, len(self.session.current))} 行；计算使用全量数据"))
+        self.preview_navigation.render()
 
     def _focus_search(self):
         self.show_workbench()
@@ -1087,24 +1106,11 @@ class DataOmniApp:
     def _show_search_match(self):
         self._search_index = (self._search_index + 1) % len(self._search_positions)
         position = int(self._search_positions[self._search_index])
-        # 命中可在第 1000 行之后：切换到包含该行的窗口，每次仍不超过 1000 行。
-        start = position // MAX_PREVIEW_ROWS * MAX_PREVIEW_ROWS
-        frame = self.session.current.iloc[start:start + MAX_PREVIEW_ROWS]
-        self._fill_tree(self.data_tree, frame, source_start=start)
-        items = self.data_tree.get_children()
-        self.data_tree.tag_configure("match", background=self.colors["brand"], foreground=self.colors["selection_fg"])
-        for hit in self._search_positions:
-            if start <= hit < start + len(items):
-                self.data_tree.item(items[int(hit)-start], tags=("match",))
-        item = items[position-start]
-        self.data_tree.selection_set(item)
-        self.data_tree.focus(item)
-        self.data_tree.see(item)
+        self.preview_navigation.show_match(position)
         self.tabs.select(self.preview_tab)
         self.preview_tabs.select(self.preview_data_tab)
-        self._preview_window = (start, start + len(frame))
-        self.preview_tabs.tab(self.preview_data_tab, text="数据表 · 查找结果")
-        message = f"找到 {len(self._search_positions):,} 行；当前 {self._search_index+1}/{len(self._search_positions)}，原数据第 {position+1:,} 行（窗口 {start+1:,}–{start+len(frame):,}）"
+        start, end = self._preview_window
+        message = f"找到 {len(self._search_positions):,} 行；当前 {self._search_index+1}/{len(self._search_positions)}，原数据第 {position+1:,} 行（窗口 {start+1:,}–{end:,}）"
         self.status_var.set(message)
         return message
 
@@ -1172,54 +1178,13 @@ class DataOmniApp:
         if hasattr(self, "advanced_panel"):
             self.advanced_panel.sync()
         if hasattr(self, "missing_panel"): self.missing_panel.sync()
+        if hasattr(self, "pivot_panel"): self.pivot_panel.sync()
+        if self.batch_dialog is not None and self.batch_dialog.win.winfo_exists(): self.batch_dialog.sync()
+        if self.database_dialog is not None and self.database_dialog.win.winfo_exists(): self.database_dialog.sync()
+        if hasattr(self, "preview_navigation"):
+            for w in (self.preview_navigation.entry, self.preview_navigation.columns_button): w.configure(state="disabled" if self.busy or not data else "normal")
 
-    def run_job(self, label, work, on_success, on_error=None):
-        if self.busy:
-            return
-        # 已销毁的 Tk 图表可能仍有循环引用，须在主线程释放再启动后台任务。
-        gc.collect()
-        self.busy = True
-        self.status_var.set(label + "，请稍候…")
-        self._sync_controls()
-        self.spinner.grid()
-        self.spinner.start(12)
 
-        def worker():
-            try:
-                self.results.put((True, work(), on_success, label, on_error))
-            except Exception as exc:
-                self.results.put((False, exc, on_success, label, on_error))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def _poll(self):
-        if self.closed:
-            return
-        try:
-            ok, payload, callback, label, error_callback = self.results.get_nowait()
-        except queue.Empty:
-            pass
-        else:
-            self.busy = False
-            self.spinner.stop()
-            self.spinner.grid_remove()
-            try:
-                if not ok:
-                    raise payload
-                # 新入口可返回完整成功摘要；旧回调返回 None 时维持原完成文案。
-                previous_status = self.status_var.get()
-                completion = callback(payload)
-                if not self.busy:
-                    if isinstance(completion, str):
-                        self.status_var.set(completion)
-                    elif self.status_var.get() == previous_status:
-                        self.status_var.set(self._preview_status(label + "完成"))
-            except Exception as exc:
-                # 失败状态也在主线程提交，原有调用无需提供额外回调。
-                if error_callback is not None:
-                    error_callback(exc)
-                self.error(exc)
-            self._sync_controls()
-        self.poll_id = self.root.after(80, self._poll)
 
     def error(self, exc):
         self.status_var.set("操作失败：" + str(exc))
@@ -1359,6 +1324,19 @@ class DataOmniApp:
             self.tabs.select(self.preview_tab)
             return self._preview_status("导入数据完成")
         self.run_job("导入数据 · Loading", work, finish)
+
+    def import_dropped(self, paths):
+        paths = validate_drop_paths(paths)
+        if self.busy: raise ValueError("当前任务仍在处理，请稍后拖入文件。")
+        self.show_workbench()
+        if len(paths) > 1:
+            from src.core.file_converter import inspect_batch_files
+            self.run_job("检查拖入的批量文件", lambda: inspect_batch_files(paths),
+                         lambda inspection: setattr(self, "batch_dialog", BatchImportDialog(self, inspection)))
+        elif paths[0].suffix.lower() in {".xlsx", ".xls"}:
+            path = paths[0]
+            self.run_job("读取拖入的工作表", lambda: excel_sheets(path), lambda names:self._choose_sheet(path,names))
+        else: self.load_path(paths[0])
 
     def import_file(self):
         path = filedialog.askopenfilename(parent=self.root, title="打开本地表格", filetypes=[("数据文件", "*.csv *.xlsx *.xls"), ("CSV", "*.csv"), ("Excel", "*.xlsx *.xls")])
@@ -1547,7 +1525,8 @@ class DataOmniApp:
     def _restore_data(self, operation, label):
         if self.session.current is not None and len(self.session.current) > 5000:
             def work():
-                operation()
+                target_operation = getattr(self.session, operation.__name__) if getattr(operation, "__self__", None) is self._session else operation
+                target_operation()
                 return prepare_summary(self.session.current)
             def finish(summary):
                 self._prepared_summary = summary
@@ -1715,12 +1694,15 @@ class DataOmniApp:
         features = self.model_panel.features.selected()
         viz = self.viz_features.selected()
         def work():
-            mapping = operation()
+            target_operation = getattr(self.session, operation.__name__) if getattr(operation, "__self__", None) is self._session else operation
+            mapping = target_operation()
             return mapping, prepare_summary(self.session.current) if mapping else None
         def finish(payload):
             mapping, summary = payload
             if not mapping:
                 return "没有需要变更的表头"
+            self.preview_interactions.widths = {mapping.get(c,c): w for c,w in self.preview_interactions.widths.items()}
+            self.preview_navigation.hidden = {mapping.get(c,c) for c in self.preview_navigation.hidden}
             for variable in (self.x_var, self.y_var, self.size_var, self.hue_var, self.text_var):
                 variable.set(mapping.get(variable.get(), variable.get()))
             self.model_panel.target_var.set(mapping.get(target, target))
@@ -1741,9 +1723,10 @@ class DataOmniApp:
 
     def _header_double_click(self, event):
         if self.data_tree.identify_region(event.x, event.y) == "heading" and not self.busy:
+            self.preview_navigation.cancel_pending_sort()
             column = self.data_tree.identify_column(event.x)
             if column and self.session.current is not None:
-                self.custom_headers(int(column[1:])-1)
+                self.custom_headers(self.preview_interactions.column_positions[self.data_tree.column(column, "id")])
                 return "break"
 
     def custom_headers(self, index=None):
@@ -1821,6 +1804,10 @@ class DataOmniApp:
             self.status_var.set(figure.dataomni_chart_notice)
 
     def _present_chart(self, figure, *, select_tab=False):
+        if self.figure is figure and self.canvas is not None:
+            if select_tab:
+                self.tabs.select(self.preview_tab); self.preview_tabs.select(self.chart_tab)
+            return
         self._discard_chart()
         self.chart_empty.grid_remove()
         self.figure = figure
@@ -1845,7 +1832,7 @@ class DataOmniApp:
     def _schedule_chart_preview(self):
         if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
             return
-        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts"):
+        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot"):
             # 独立 PCA 配置的计算结果不能被普通图表参数防抖回调覆盖。
             return
         if self._chart_preview_after is not None:
@@ -1854,7 +1841,7 @@ class DataOmniApp:
 
     def _preview_chart(self):
         self._chart_preview_after = None
-        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts")):
+        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts") or hasattr(self.figure, "dataomni_pivot")):
             return
         if self.busy:
             self._chart_preview_after = self.root.after(300, self._preview_chart)
@@ -1949,7 +1936,15 @@ class DataOmniApp:
             return
         if self.busy and not force and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
+        if self._active_job is not None: self.cancel_task()
         self.closed = True
+        for name in ("filter_window",):
+            win = getattr(self, name, None)
+            if win is not None and win.winfo_exists(): win.destroy()
+        nav_window = getattr(self.preview_navigation, "column_window", None)
+        if nav_window is not None and nav_window.winfo_exists(): nav_window.destroy()
+        self.file_drop.dispose()
+        self.preview_navigation.dispose()
         self.preview_interactions.dispose()
         if self._preview_after is not None: self.root.after_cancel(self._preview_after)
         if self.batch_dialog is not None:self.batch_dialog.close(force=True)
@@ -1981,6 +1976,10 @@ class DataOmniApp:
         if hasattr(self, "advanced_panel"):
             self.advanced_panel.dispose()
         if hasattr(self, "missing_panel"): self.missing_panel.dispose()
+        # Flush deferred unbinding of Matplotlib's root callbacks while their
+        # Tcl commands still exist; otherwise a later Tk interpreter can report
+        # an orphaned after-idle command from the just-destroyed root.
+        self.root.update_idletasks()
         self.root.destroy()
 
 
@@ -2191,7 +2190,11 @@ class TxtConverterDialog:
             if not ok:
                 raise payload
             success(payload)
-        self.app.run_job(label, wrapped, finish)
+        def cancelled(exc):
+            if self.win.winfo_exists():
+                self.win.protocol("WM_DELETE_WINDOW", self.win.destroy)
+                self._set_busy(False); self.note.set(str(exc))
+        self.app.run_job(label, wrapped, finish, on_error=cancelled)
 
     def preview(self):
         self.invalidate()

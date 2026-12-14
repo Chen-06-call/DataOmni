@@ -11,6 +11,7 @@ from src.ui.field_selectors import CheckFieldList, FieldPicker
 
 import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg, NavigationToolbar2Tk
+from src.ui.lazy_canvas import LazyFigureCanvasTkAgg as FigureCanvasTkAgg
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
@@ -22,6 +23,7 @@ class ModelPanel:
         self.app = app
         self.parent = parent
         self.result = None
+        self._figure_cache = {}
         self.canvas = None
         self.toolbar = None
         self.figure = None
@@ -500,6 +502,12 @@ class ModelPanel:
         # 只销毁 Tk 侧的画布，保留结果里的 Figure 供切换预览和导出。
         # toolbar.destroy() 会按 Matplotlib 的公开生命周期解除自身回调，
         # 不再调用 Figure.clear()，避免清空可导出的原图或触碰私有 API。
+        for figure, canvas, toolbar in self._figure_cache.values():
+            if canvas is not self.canvas:
+                canvas.get_tk_widget().update_idletasks()
+                toolbar.destroy(); canvas.get_tk_widget().destroy()
+                FigureCanvasAgg(figure)
+        self._figure_cache.clear()
         old_figure = self.figure
         if self.canvas is not None:
             # 完成尚未执行的 draw_idle，再释放工具栏/控件，避免关闭后遗留 Tcl 回调。
@@ -528,14 +536,29 @@ class ModelPanel:
         figure = self.result.figures.get(name)
         if figure is None:
             return
-        self._clear_figure()
-        for child in self.chart_frame.winfo_children():
-            child.destroy()
-        self.figure = figure
-        self.canvas = FigureCanvasTkAgg(figure, master=self.chart_frame)
-        self.toolbar = chart_toolbar(self.canvas, self.chart_frame, self.app)
+        if figure is self.figure and self.canvas is not None:
+            self._resize_results()
+            return
+        # Keep at most two Tk previews. Figures themselves remain the model's
+        # original result objects and are shared with image/report exports.
+        if self.canvas is not None:
+            self.canvas.get_tk_widget().grid_remove(); self.toolbar.grid_remove()
+        if hasattr(self, "chart_placeholder") and self.chart_placeholder.winfo_exists():
+            self.chart_placeholder.grid_remove()
+        cached = self._figure_cache.pop(id(figure), None)
+        if cached is None:
+            canvas = FigureCanvasTkAgg(figure, master=self.chart_frame)
+            toolbar = chart_toolbar(canvas, self.chart_frame, self.app)
+            cached = (figure, canvas, toolbar)
+        self._figure_cache[id(figure)] = cached
+        self.figure, self.canvas, self.toolbar = cached
         self.toolbar.grid(row=1, column=0, sticky="ew")
         self.canvas.get_tk_widget().grid(row=0, column=0, sticky="nsew")
+        while len(self._figure_cache) > 2:
+            key = next(iter(self._figure_cache))
+            old, canvas, toolbar = self._figure_cache.pop(key)
+            canvas.get_tk_widget().update_idletasks()
+            toolbar.destroy(); canvas.get_tk_widget().destroy(); FigureCanvasAgg(old)
         self.app._theme_figure(figure)
         self._theme_comparison_labels()
         self._resize_results()

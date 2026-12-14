@@ -183,7 +183,7 @@ class PreviewInteractionTests(unittest.TestCase):
         self.app._loaded(data,"duplicate indices")
         self.app.search_var.set("needle")
         self.app.search_global();self.wait()
-        self.assertEqual(self.app._preview_window[0],1000)
+        self.assertEqual(self.app._preview_window[0],1200)
         item=self.tree.selection()[0]
         self.right_click(item,"c0")
         self.ui.copy_cell()

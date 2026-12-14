@@ -5,6 +5,7 @@ from tkinter import ttk, filedialog
 import numpy as np
 from matplotlib.colors import to_rgb
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
+from src.ui.lazy_canvas import LazyFigureCanvasTkAgg as FigureCanvasTkAgg
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from src.core.data_cleaner import recommend_missing, apply_missing_recommendations
 from src.core.chart_generator import generate_missing_matrix, save_chart

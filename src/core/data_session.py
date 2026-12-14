@@ -17,8 +17,14 @@ class DataSession:
     # 列身份独立于显示名；编码产生的新字段保留自身名称，绝不按位置误配原表头。
     column_origins: dict = field(default_factory=dict)
     previous_origins: dict | None = None
+    filter_base: pd.DataFrame | None = None
+    filter_origins: dict | None = None
+    previous_filter_base: pd.DataFrame | None = None
+    previous_filter_origins: dict | None = None
 
     def load(self, frame: pd.DataFrame, source: str):
+        self.filter_base = self.filter_origins = None
+        self.previous_filter_base = self.previous_filter_origins = None
         if not frame.columns.is_unique:
             raise ValueError("数据字段名重复，请先重命名。")
         self.current = frame.copy(deep=True)
@@ -38,6 +44,8 @@ class DataSession:
         before = self.current.copy(deep=True)
         if not frame.columns.is_unique:
             raise ValueError("字段名不能重复。")
+        self.previous_filter_base = self.filter_base
+        self.previous_filter_origins = self.filter_origins.copy() if self.filter_origins is not None else None
         self.previous_origins = self.column_origins.copy()
         self.column_origins = {c: self.column_origins.get(c, c) for c in frame.columns}
         self.previous = before
@@ -53,6 +61,9 @@ class DataSession:
             raise ValueError("没有可撤销的操作；仅保留上一步。")
         before = self.current.copy(deep=True)
         restored = self.previous
+        self.filter_base = self.previous_filter_base
+        self.filter_origins = self.previous_filter_origins
+        self.previous_filter_base = self.previous_filter_origins = None
         self.current, self.previous = restored, None
         self.column_origins = self.previous_origins or {c: c for c in restored.columns}
         self.previous_origins = None
@@ -74,12 +85,17 @@ class DataSession:
         renamed = self.current.rename(columns=mapping)
         if not renamed.columns.is_unique:
             raise ValueError("字段名不能重复，请使用不同的名称。")
+        if self.filter_base is not None and not self.filter_base.rename(columns=mapping).columns.is_unique:
+            raise ValueError('该名称与筛选前全量数据中的字段重名，请使用其他名称。')
         if not mapping:
             return {}
         origins = {mapping.get(c, c): self.column_origins.get(c, c) for c in self.current.columns}
         self.commit(renamed, operation_type+"："+"、".join(f"{a} → {b}" for a, b in mapping.items()),
                     operation_type=operation_type, fields=list(mapping), parameters={"映射": mapping, **(parameters or {})})
         self.column_origins = origins
+        if self.filter_base is not None:
+            self.filter_base = self.filter_base.rename(columns=mapping)
+            self.filter_origins = {mapping.get(c,c): origin for c,origin in (self.filter_origins or {}).items()}
         return mapping
 
     def restore_headers(self):
@@ -94,12 +110,41 @@ class DataSession:
         restored = self.current.rename(columns=mapping)
         if not restored.columns.is_unique:
             raise ValueError("恢复原文会与现有派生字段重名，请先自定义修改冲突字段。")
+        if self.filter_base is not None and not self.filter_base.rename(columns=mapping).columns.is_unique:
+            raise ValueError('恢复原文会与筛选前全量字段重名，请先修改冲突名称。')
         self.commit(restored, "恢复原文表头", operation_type="恢复原文表头", parameters={"映射": mapping})
         self.column_origins = {c: c for c in restored.columns}
+        if self.filter_base is not None:
+            self.filter_base = self.filter_base.rename(columns=mapping)
+            self.filter_origins = {mapping.get(c,c): origin for c,origin in (self.filter_origins or {}).items()}
         return mapping
+
+    def apply_filter(self, conditions, combine='AND'):
+        from src.core.table_analysis import filter_frame
+        base = self.filter_base if self.filter_base is not None else self.current
+        if base is None: raise ValueError('请先导入数据。')
+        result = filter_frame(base, conditions, combine)
+        if result.empty: raise ValueError('筛选结果为 0 行，请调整条件；当前数据保留。')
+        first = self.filter_base is None
+        origins = self.column_origins.copy()
+        self.commit(result, f'条件筛选：{len(base):,} → {len(result):,} 行', operation_type='条件筛选',
+                    fields=[c['column'] for c in conditions], parameters={'组合':combine,'条件':conditions})
+        if first:
+            self.filter_base = base
+            self.filter_origins = origins
+        return len(base), len(result)
+
+    def clear_filter(self):
+        if self.filter_base is None: return None
+        base, origins = self.filter_base, self.filter_origins
+        self.commit(base, f'清空筛选：恢复 {len(base):,} 行', operation_type='清空筛选')
+        self.column_origins = origins or {c:c for c in base}
+        self.filter_base = self.filter_origins = None
+        return len(base)
 
     def reset(self):
         if self.original is None:
             raise ValueError("请先导入数据。")
         self.commit(self.original.copy(deep=True), "恢复导入数据")
+        self.filter_base = self.filter_origins = None
         self.column_origins = {c: c for c in self.original.columns}

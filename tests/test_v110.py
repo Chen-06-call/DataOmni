@@ -112,7 +112,7 @@ class AsyncGuiTests(unittest.TestCase):
         self.app.search_global()
         self.wait()
         self.assertEqual(self.app._search_positions.tolist(), [1200, 1301])
-        self.assertEqual(self.app._preview_window[0], 1000)
+        self.assertEqual(self.app._preview_window[0], 1200)
         self.assertTrue(self.app.data_tree.selection())
         self.assertIn("match", self.app.data_tree.item(self.app.data_tree.selection()[0], "tags"))
         self.app.search_global()

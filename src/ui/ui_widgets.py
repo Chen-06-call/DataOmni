@@ -157,7 +157,8 @@ def table_column_guides(tree, colors, px):
         if not tree.winfo_exists(): return
         for line in lines: line.destroy()
         lines.clear()
-        columns = tree["columns"]
+        display = tree["displaycolumns"]
+        columns = tree["columns"] if display == ("#all",) else display
         if not tree.get_children(): return
         widths = [tree.column(c, "width") for c in columns]
         bounds = next((tree.bbox(item) for item in tree.get_children() if tree.bbox(item)), ())

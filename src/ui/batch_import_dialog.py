@@ -73,7 +73,7 @@ class BatchImportDialog:
         self.key_mode_combo.configure(state="readonly" if horizontal and not busy else "disabled")
         self.key_combo.configure(state="readonly" if key and not busy and self.inspection['common_columns'] else "disabled")
         self.how_combo.configure(state="readonly" if horizontal and not busy else "disabled")
-        self.cancel_button.configure(state="disabled" if busy else "normal")
+        self.cancel_button.configure(state="normal", text="取消任务" if busy else "取消", command=self.app.cancel_task if busy else self.close)
         self.replace_check.configure(state="disabled" if busy else "normal")
         self.confirm_button.configure(state="normal" if not busy and self.replace_confirm.get() else "disabled")
         if not horizontal:

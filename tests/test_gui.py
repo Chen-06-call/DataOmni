@@ -315,6 +315,10 @@ class GuiTests(unittest.TestCase):
             previous_canvas = weakref.ref(self.panel.canvas)
             self.panel._show_figure()
             self.root.update()
+            # 1.10.0 reuses a live same-figure canvas; explicit invalidation must
+            # still release it before launching a worker.
+            self.assertIs(previous_canvas(), self.panel.canvas)
+            self.panel._clear_figure()
             collected = []
             def collect_in_worker():
                 gc.collect()

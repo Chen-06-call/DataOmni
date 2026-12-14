@@ -84,7 +84,7 @@ class ManualHeaderGuiTests(unittest.TestCase):
         app = self.app
         self.assertFalse(hasattr(app, "translate_button"))
         self.assertFalse(hasattr(app, "translate_headers"))
-        self.assertEqual([w.cget("text") for w in app.header_actions.winfo_children()], ["自定义汉化", "恢复原文"])
+        self.assertEqual([w.cget("text") for w in app.header_actions.winfo_children()][:2], ["自定义汉化", "恢复原文"])
         self.assertEqual(int(app.custom_header_button.grid_info()["column"]), 0)
         self.assertEqual(int(app.restore_header_button.grid_info()["column"]), 1)
         self.assertEqual(app.custom_header_button.winfo_rootx(), app.header_actions.winfo_rootx())

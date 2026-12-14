@@ -802,6 +802,43 @@ def run(report: Path) -> int:
                 root.update();time.sleep(.01);assert time.monotonic() < deadline
         page.cancel()
         result["silent_update_v180"] = {"download_stream": True, "nsis_script": True, "progress_and_cancel": True, "external_install_executed": False}
+        # 1.10.0: paging, sorted positional export, filter/pivot and cancel isolation.
+        from src.core.table_analysis import create_pivot, pivot_heatmap
+        large = pd.DataFrame({'id': range(2505), 'value': [float(i%100) for i in range(2505)],
+                              'group': ['A' if i%2 else 'B' for i in range(2505)],
+                              'region': ['东' if i%3 else '西' for i in range(2505)]})
+        app._loaded(large, '1.10.0 fixture'); wait_v110()
+        assert app.file_drop.registered
+        app.preview_range_var.set('全部'); app.preview_navigation.turn(2)
+        assert len(app.data_tree.get_children()) == 505
+        app.preview_navigation.sort('value'); wait_v110()
+        app.preview_navigation.hidden = {'region'}; app.preview_navigation.decorate()
+        assert 'c3' not in app.data_tree['displaycolumns']
+        from src.ui.data_preview import prepare_summary
+        def filter_work():
+            app.session.apply_filter([{'column':'value','operator':'>=','value':50}])
+            return prepare_summary(app.session.current)
+        def filter_ready(summary):
+            app._prepared_summary=summary;app.refresh()
+        app.run_job('冻结筛选', filter_work, filter_ready)
+        wait_v110()
+        assert len(app.session.current) < len(large)
+        app.open_pivot(); pivot = app.pivot_panel
+        for variable, name in zip(pivot.variables, ['group', 'region', 'value']): variable.set(name)
+        pivot.generate(); wait_v110(); assert not pivot.table.empty
+        pivot.heatmap(); wait_v110(); assert app.figure.dataomni_pivot
+        save_chart(app.figure, out / 'v1100-pivot.png')
+        gate = threading.Event(); baseline = app.session.current
+        def cancel_work():
+            gate.wait(5)
+            app.session.commit(app.session.current.head(1), 'must not commit')
+        app.run_job('冻结取消任务', cancel_work, lambda _: None)
+        app.cancel_task(); gate.set()
+        deadline = time.monotonic()+10
+        while app._retired_jobs:
+            root.update();time.sleep(.01);assert time.monotonic()<deadline
+        assert app.session.current is baseline
+        result['checks'].append('1.10.0 / native OLE registered / page >1000 / sort-hide / pivot-heatmap / isolated cancel')
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
