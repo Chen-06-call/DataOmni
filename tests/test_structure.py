@@ -8,7 +8,7 @@ import pkgutil
 import unittest
 
 import src
-from src.paths import ASSETS_DIR, DICTIONARY_PATH, EXAMPLES_DIR, PROJECT_ROOT
+from src.paths import ASSETS_DIR, EXAMPLES_DIR, PROJECT_ROOT
 
 
 class StructureTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class StructureTests(unittest.TestCase):
 
     def test_resources_and_documents(self):
         self.assertEqual(ASSETS_DIR, PROJECT_ROOT / "assets")
-        self.assertTrue(DICTIONARY_PATH.is_file())
+        self.assertFalse((ASSETS_DIR / "stardict.db").exists())
         self.assertTrue((EXAMPLES_DIR / "iris.csv").is_file())
         self.assertTrue((ASSETS_DIR / "DataOmni.ico").is_file())
         for name in ("README.md", "CHANGELOG.md", "DELIVERY.md"):
@@ -35,7 +35,7 @@ class StructureTests(unittest.TestCase):
         self.assertIn("src\\ui\\main_gui.py", launcher)
         build = (PROJECT_ROOT / "build.py").read_text(encoding="utf-8")
         self.assertIn('ROOT / "src" / "ui" / "main_gui.py"', build)
-        self.assertIn("'assets'};assets", build)
+        self.assertIn("asset_data_arguments()", build)
         self.assertIn('"--paths", ROOT', build)
 
 

@@ -1,4 +1,4 @@
-"""全视图设置：主题事务、保留会话/画布、后台检查、字典状态与尺寸边界。"""
+"""全视图设置：主题事务、保留会话/画布、后台检查与尺寸边界。"""
 import sys
 from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -15,7 +15,7 @@ import pandas as pd
 from pandas.testing import assert_frame_equal
 
 from src.core.updater import UpdateInfo, UpdateCheckResult
-from src.paths import DICTIONARY_PATH, PROJECT_ROOT
+from src.paths import PROJECT_ROOT
 from src.ui.main_gui import DataOmniApp, WorkbenchFrame
 from src.ui.settings_frame import SettingsFrame
 from src.ui.ui_theme import load_theme, THEMES
@@ -167,14 +167,6 @@ class SettingsViewTests(unittest.TestCase):
         self.assertEqual("检查更新失败，请检查网络连接", page.update_message.get())
         self.assertNotIn("已是最新", page.update_message.get())
 
-    def test_dictionary_status_valid_missing_and_no_mutation(self):
-        self.app.open_settings()
-        page = self.app.settings_frame
-        self.assertIn(str(DICTIONARY_PATH), page.dictionary_path.get("1.0", "end"))
-        self.assertIn("词典可用", page.dictionary_message.get())
-        with patch("src.ui.settings_frame.load_dictionary", side_effect=ValueError("missing test")):
-            page.enter()
-        self.assertIn("词典不可用", page.dictionary_message.get())
 
     def test_minimum_scaled_settings_buttons_in_bounds(self):
         for scale in (1, 1.25, 1.5):
@@ -187,8 +179,7 @@ class SettingsViewTests(unittest.TestCase):
             self.app.open_settings()
             self.root.update()
             for widget in (self.app.settings_frame.back_button, self.app.settings_frame.save_button,
-                           self.app.settings_frame.cancel_button, self.app.settings_frame.check_button,
-                           self.app.settings_frame.dictionary_path):
+                           self.app.settings_frame.cancel_button, self.app.settings_frame.check_button):
                 x = widget.winfo_rootx()-self.root.winfo_rootx()
                 y = widget.winfo_rooty()-self.root.winfo_rooty()
                 self.assertGreaterEqual(x, 0)

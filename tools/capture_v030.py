@@ -34,7 +34,7 @@ def main():
     try:
         root.geometry("1440x900+15+15")
         app._loaded(data, "公开 Iris 字段交互演示")
-        app.translate_headers()
+        app._change_headers(lambda: app.session.rename_headers({"age": "年龄", "income": "收入", "population": "人口", "category": "种类"}))
         root.update()
         capture("01_preview_headers_1440x900.png")
         assert all(str(app.data_tree.column(f"c{i}", "anchor")) == "e" for i in range(4))
@@ -70,7 +70,7 @@ def main():
             root.geometry(geometry); root.update()
             for widget in (app.left_notebook, app.tabs, app.data_tree): assert_inside(widget)
             if geometry == "1040x700":
-                for widget in (app.translate_button, app.custom_header_button, app.restore_header_button, app.report_button):
+                for widget in (app.custom_header_button, app.restore_header_button, app.report_button):
                     assert_inside(widget)
             root.geometry("1440x900"); root.update()
         assert not errors, errors

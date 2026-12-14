@@ -102,7 +102,7 @@ def main():
             app.preview_range_var.set("前10行")
             measure("import_60000",lambda:app.load_path(path))
             assert len(app.session.current)==60000
-            measure("translate_headers",app.translate_headers)
+            measure("custom_headers", lambda: app._change_headers(lambda: app.session.rename_headers({"age": "年龄"})))
             assert "年龄" in app.session.current
             measure("restore_headers",app.restore_headers)
             app.preview_range_var.set("全部")

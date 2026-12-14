@@ -7,8 +7,6 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from src.core import updater
-from src.core.header_translator import load_dictionary
-from src.paths import DICTIONARY_PATH
 from src.ui.ui_theme import THEMES, save_theme
 from src.version import __version__
 
@@ -23,7 +21,6 @@ class SettingsFrame(ttk.Frame):
         self.notify_updates = tk.BooleanVar(value=app.preferences["notify_updates"])
         self.message = tk.StringVar(value="选择主题可即时预览；保存后下次启动继续使用。")
         self.update_message = tk.StringVar(value="启动时自动检查；也可以在此手动检查新版本。")
-        self.dictionary_message = tk.StringVar(value="进入设置时检查本地词典。")
         self.checking = False
         self.closed = False
         self.update_results = queue.Queue()
@@ -47,7 +44,7 @@ class SettingsFrame(ttk.Frame):
         heading.grid(row=0, column=0, sticky="ew")
         heading.columnconfigure(0, weight=1)
         ttk.Label(heading, text="设置", style="Title.TLabel").grid(row=0, column=0, sticky="w")
-        ttk.Label(heading, text="调整工作环境，查看版本与本地资源状态。", style="Muted.TLabel").grid(row=1, column=0, sticky="w", pady=(px(6), 0))
+        ttk.Label(heading, text="调整工作环境，查看软件版本与更新状态。", style="Muted.TLabel").grid(row=1, column=0, sticky="w", pady=(px(6), 0))
         self.back_button = ttk.Button(heading, text="返回工作台", command=self.back, style="Secondary.TButton")
         self.back_button.grid(row=0, column=1, rowspan=2, sticky="e")
         ttk.Separator(self).grid(row=1, column=0, sticky="ew")
@@ -105,17 +102,6 @@ class SettingsFrame(ttk.Frame):
         self.download_button.grid(row=6, column=0, sticky="w", pady=px(8))
         self.download_button.grid_remove()
 
-        dictionary = ttk.LabelFrame(body, text="词典路径", padding=px(20))
-        dictionary.grid(row=1, column=1, sticky="new", pady=(px(24), 0))
-        dictionary.columnconfigure(0, weight=1)
-        ttk.Label(dictionary, text="本地 StarDict", style="Section.TLabel").grid(row=0, column=0, sticky="w")
-        self.dictionary_path = tk.Text(dictionary, height=4, width=22, wrap="char", relief="flat",
-                                       font=(self.app.font, -px(12)), padx=px(8), pady=px(8))
-        self.dictionary_path.grid(row=1, column=0, sticky="ew", pady=px(10))
-        self.dictionary_path.insert("1.0", str(DICTIONARY_PATH))
-        self.dictionary_path.configure(state="disabled")
-        ttk.Label(dictionary, textvariable=self.dictionary_message, style="Muted.TLabel", wraplength=px(310), justify="left").grid(
-            row=2, column=0, sticky="ew")
         footer = ttk.Frame(self, padding=(px(32), px(16)), style="Status.TFrame")
         footer.grid(row=3, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
@@ -131,12 +117,6 @@ class SettingsFrame(ttk.Frame):
         self.auto_check.set(self.app.preferences["auto_check_updates"])
         self.notify_updates.set(self.app.preferences["notify_updates"])
         self.message.set("选择主题可即时预览；未保存直接返回将恢复原主题。")
-        try:
-            dictionary = load_dictionary()
-            size = dictionary.path.stat().st_size / (1024*1024)
-            self.dictionary_message.set(f"词典可用 · {size:.1f} MiB\n只读查询，不修改数据库或原始数据。")
-        except (OSError, ValueError) as exc:
-            self.dictionary_message.set("词典不可用：" + str(exc))
 
     def preview(self):
         self.app.set_theme(self.selected.get())

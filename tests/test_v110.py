@@ -138,7 +138,7 @@ class AsyncGuiTests(unittest.TestCase):
         self.app._loaded(data, "headers")
         main = threading.get_ident()
         ids = []
-        original = self.app.session.translate_headers
+        original = self.app.session.rename_headers
         def work():
             ids.append(threading.get_ident())
             time.sleep(.15)

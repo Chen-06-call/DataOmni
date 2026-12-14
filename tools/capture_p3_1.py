@@ -30,7 +30,7 @@ def capture(scene):
     try:
         root.geometry("1440x900+20+20")
         app._loaded(frame, "Iris · Scikit-learn 本地公开示例")
-        app.translate_headers()
+        app._change_headers(lambda: app.session.rename_headers({"age": "年龄", "income": "收入", "population": "人口", "category": "种类"}))
         renamed = list(app.session.current.columns)
         category = renamed[-1]
         assert frame.equals(original)

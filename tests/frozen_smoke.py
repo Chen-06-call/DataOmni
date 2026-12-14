@@ -27,7 +27,12 @@ def run(report: Path) -> int:
         from src.version import __version__
 
         result["version"] = __version__
-        from src.paths import EXAMPLES_DIR
+        from src.paths import EXAMPLES_DIR, ASSETS_DIR
+        import importlib.util
+        assert not (ASSETS_DIR / "stardict.db").exists()
+        assert importlib.util.find_spec("src.core.header_translator") is None
+        assert importlib.util.find_spec("src.core.stardict_dictionary") is None
+        result["checks"].append("no automatic header translator or StarDict database bundled")
         data = read_file(EXAMPLES_DIR / "iris.csv")
         assert len(data) == 150 and len(data.columns) == 5
         out = report.parent
@@ -70,7 +75,7 @@ def run(report: Path) -> int:
             save_chart(app.figure, out / f"{kind}.png")
         result["checks"].append("five charts / TkAgg / PNG")
 
-        # P3-1 同时验证冻结包中词典真实可读，以及新图与自定义颜色可导出。
+        # 验证自定义改名、新图与自定义颜色可导出。
         advanced = pd.DataFrame({"age": [20., 25., 32., 39., 45., 51.],
                                  "income": [3., 4., 5., 6., 7., 9.],
                                  "population": [10., 25., 50., 30., 60., 80.],
@@ -78,7 +83,7 @@ def run(report: Path) -> int:
         from src.core.data_session import DataSession
         local_session = DataSession()
         local_session.load(advanced, "P3-1")
-        mapping = local_session.translate_headers()
+        mapping = local_session.rename_headers({"age": "年龄", "income": "收入", "population": "人口", "category": "类别"})
         assert mapping["age"] == "年龄" and mapping["income"] == "收入"
         for kind in ("violin", "bubble"):
             figure = generate_chart(local_session.current, kind,
@@ -88,7 +93,7 @@ def run(report: Path) -> int:
                                     colors=["#0f62fe", "#ff832b"])
             for suffix in ("png", "jpg", "svg"):
                 save_chart(figure, out / f"p3-{kind}.{suffix}")
-        result["checks"].append("bundled dictionary / translated headers / violin / bubble / custom colors / PNG-JPG-SVG")
+        result["checks"].append("manual headers / restore originals / violin / bubble / custom colors / PNG-JPG-SVG")
 
         # 0.3.0：实际冻结环境覆盖每个新增绘图分支及复选/表头交互，不只验证导入。
         from src.core.chart_generator import CHART_TYPES
@@ -215,7 +220,7 @@ def run(report: Path) -> int:
         root.update()
         assert app.current_view == "settings"
         assert not any(isinstance(child, tk.Toplevel) for child in root.winfo_children())
-        assert "词典可用" in app.settings_frame.dictionary_message.get()
+        assert not hasattr(app.settings_frame, "dictionary_path")
         app.settings_frame.selected.set("ibm_dark")
         app.settings_frame.preview()
         root.update()
@@ -223,7 +228,7 @@ def run(report: Path) -> int:
         root.update()
         assert app.current_view == "workbench" and app.theme_key == original_theme
         assert app.session.current is saved_frame and app.figure is saved_figure and app.canvas is saved_canvas
-        result["checks"].append("stacked settings / dictionary status / theme preview rollback / workbench state retained")
+        result["checks"].append("stacked settings / dictionary-free / theme preview rollback / workbench state retained")
         app.open_help()
         root.update()
         assert app.current_view == "help" and len(app.help_frame.cards) == 5
@@ -506,7 +511,7 @@ def run(report: Path) -> int:
         assert app.busy
         wait_v110()
         assert len(app.session.current)==60000
-        app.translate_headers()
+        app._change_headers(lambda: app.session.rename_headers({"age": "年龄"}))
         wait_v110()
         assert "年龄" in app.session.current
         app.restore_headers()

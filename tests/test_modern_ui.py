@@ -148,7 +148,8 @@ class ModernUiTests(unittest.TestCase):
             self.assertTrue({(16, 16), (32, 32), (48, 48), (256, 256)} <= image.ico.sizes())
         build = (ROOT / "build.py").read_text(encoding="utf-8")
         self.assertIn('"--icon", ROOT / "assets" / "DataOmni.ico"', build)
-        self.assertIn("'assets'};assets", build)
+        self.assertIn("asset_data_arguments()", build)
+        self.assertNotIn("stardict.db", build)
 
 
 if __name__ == "__main__":

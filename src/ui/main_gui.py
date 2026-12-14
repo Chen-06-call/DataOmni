@@ -868,8 +868,6 @@ class DataOmniApp:
             values=["按列类型", "全局居中", "全局靠左", "全局靠右"], state="readonly", width=14)
         self.alignment_combo.grid(row=0, column=1)
         self.alignment_combo.bind("<<ComboboxSelected>>", lambda _event: self._alignment_changed())
-        self.translate_button = self._button(self.header_actions, "一键汉化", self.translate_headers, rule="data")
-        inline(self.translate_button, padx=(0, px(6)))
         self.custom_header_button = self._button(self.header_actions, "自定义汉化", self.custom_headers, rule="data")
         inline(self.custom_header_button)
         self.restore_header_button = self._button(self.header_actions, "恢复原文", self.restore_headers, rule="data")
@@ -1722,7 +1720,7 @@ class DataOmniApp:
         def finish(payload):
             mapping, summary = payload
             if not mapping:
-                return "没有需要变更的表头；未知字段保留原名"
+                return "没有需要变更的表头"
             for variable in (self.x_var, self.y_var, self.size_var, self.hue_var, self.text_var):
                 variable.set(mapping.get(variable.get(), variable.get()))
             self.model_panel.target_var.set(mapping.get(target, target))
@@ -1737,8 +1735,6 @@ class DataOmniApp:
             return f"已更新 {len(mapping)} 个表头；数据值保留，旧分析已清除，请重新绘图/建模"
         self.run_job("更新表头 · Loading", work, finish)
 
-    def translate_headers(self):
-        self.guard(lambda: self._change_headers(self.session.translate_headers))
 
     def restore_headers(self):
         self.guard(lambda: self._change_headers(self.session.restore_headers))

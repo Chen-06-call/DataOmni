@@ -18,6 +18,18 @@ ROOT = Path(__file__).resolve().parent
 ARTIFACT_NAMES = {"DataOmni.exe", "DataOmni.exe.sha256", "DataOmni-Setup.exe", "update.json"}
 
 
+def asset_data_arguments():
+    """Explicit runtime resources; never collect removed translation databases."""
+    args = []
+    for name in ("DataOmni.ico", "DataOmni.png", "fonts", "examples"):
+        source = ROOT / "assets" / name
+        if not source.exists():
+            raise RuntimeError(f"缺少运行资源：{source}")
+        destination = "assets/" + name if source.is_dir() else "assets"
+        args.extend(["--add-data", f"{source};{destination}"])
+    return args
+
+
 def sha256(path):
     with Path(path).open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -134,7 +146,7 @@ def main():
          "--specpath", work, "--version-file", version_file,
          "--paths", ROOT,
          "--icon", ROOT / "assets" / "DataOmni.ico",
-         "--add-data", f"{ROOT / 'assets'};assets",
+         *asset_data_arguments(),
          "--collect-data", "docx", "--collect-data", "jieba", "--collect-data", "wordcloud",
          "--collect-data", "certifi",
          "--collect-data", "plotly", "--collect-data", "snownlp",

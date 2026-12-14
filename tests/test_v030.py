@@ -104,10 +104,10 @@ class ExtendedChartTests(unittest.TestCase):
 
 
 class HeaderIdentityTests(unittest.TestCase):
-    def test_custom_auto_restore_after_clean_and_undo(self):
+    def test_custom_restore_after_clean_and_undo(self):
         session = DataSession(); session.load(example(), "original.csv")
         source = session.original.copy()
-        session.translate_headers({"age": "年龄", "income": "收入"})
+        session.rename_headers({"age": "年龄", "income": "收入"})
         session.rename_headers({"年龄": "自定义年龄"})
         session.commit(session.current.iloc[2:].copy(), "筛选")
         before = session.current.copy()
@@ -123,7 +123,7 @@ class HeaderIdentityTests(unittest.TestCase):
 
     def test_encoding_derived_columns_and_collisions(self):
         session = DataSession(); session.load(example(), "source")
-        session.translate_headers({"age": "年龄", "category": "类别"})
+        session.rename_headers({"age": "年龄", "category": "类别"})
         encoded = one_hot_encode(session.current, ["类别"])
         session.commit(encoded, "独热编码")
         derived = [c for c in session.current if str(c).startswith("类别_")]
@@ -135,15 +135,6 @@ class HeaderIdentityTests(unittest.TestCase):
             with self.assertRaises(ValueError): session.rename_headers(mapping)
             assert_frame_equal(current, session.current)
 
-    def test_auto_translation_again_after_custom_name(self):
-        session = DataSession(); session.load(example(), "source")
-        session.rename_headers({"age": "自定年龄"})
-        session.translate_headers({"age": "年龄"})
-        self.assertIn("年龄", session.current)
-        self.assertNotIn("自定年龄", session.current)
-        self.assertEqual(session.translate_headers({"age": "年龄"}), {})
-        session.restore_headers()
-        self.assertIn("age", session.current)
 
 
 class FieldInteractionTests(unittest.TestCase):

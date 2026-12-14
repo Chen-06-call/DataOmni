@@ -4,11 +4,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import gc
-from contextlib import closing
 import json
 from pathlib import Path
 import tempfile
-import sqlite3
 import time
 import tkinter as tk
 import unittest
@@ -23,7 +21,6 @@ from sklearn.datasets import load_iris
 
 from src.core.chart_generator import generate_chart, save_chart
 from src.core.data_session import DataSession
-from src.core.header_translator import header_mapping, load_dictionary
 from src.ui.main_gui import DataOmniApp, ROOT
 import src.core.model_trainer as trainer
 from src.ui.ui_theme import THEMES
@@ -125,77 +122,12 @@ class P3ChartsTests(unittest.TestCase):
             self.assertEqual(image.convert("RGB").getpixel((0, 0)), (33, 31, 27))
 
 
-class HeaderTranslationTests(unittest.TestCase):
-    def test_exact_normalized_unknown_and_nonstring(self):
-        mapping = header_mapping(["user_name", "User-Name", "AGE", "qzxv_unmatched_9821", 42], load_dictionary())
-        self.assertEqual(mapping, {"user_name": "用户名", "User-Name": "用户名_2", "AGE": "年龄"})
-        self.assertEqual(header_mapping(["AGE"], {"age": "年龄"}, normalize=False), {})
-        # 冲突的规范化词条不猜测；仍然允许完全匹配。
-        self.assertEqual(header_mapping(["A B", "a_b"], {"a_b": "甲", "ab": "乙"}), {"a_b": "甲"})
-
-    def test_collisions_preserve_existing_names_and_values(self):
-        frame = pd.DataFrame([[1, 2, 3, 4]], columns=["age", "AGE", "年龄", "年龄_2"])
-        session = DataSession()
-        session.load(frame, "source")
-        session.translate_headers()
-        self.assertEqual(list(session.current.columns), ["年龄_3", "年龄_4", "年龄", "年龄_2"])
-        np.testing.assert_array_equal(session.current.to_numpy(), frame.to_numpy())
-        assert_frame_equal(session.original, frame)
-
-    def test_undo_log_noop_and_empty_session(self):
-        session = DataSession()
-        with self.assertRaises(ValueError):
-            session.translate_headers()
-        original = sample()
-        session.load(original, "source")
-        session.translate_headers()
-        previous = session.previous
-        count = len(session.operation_records)
-        self.assertEqual(session.translate_headers(), {})
-        self.assertIs(session.previous, previous)
-        self.assertEqual(len(session.operation_records), count)
-        self.assertEqual(session.operation_records[-1]["操作类型"], "表头汉化")
-        session.undo()
-        assert_frame_equal(session.current, original)
-
-    def test_dictionary_validation_and_bundle_configuration(self):
-        with tempfile.TemporaryDirectory(dir=OUT) as directory:
-            path = Path(directory) / "invalid.db"
-            for value in (b"not sqlite", b"garbage"):
-                path.write_bytes(value)
-                with self.assertRaises(ValueError):
-                    load_dictionary(path)
-            schema = Path(directory) / "wrong.db"
-            with closing(sqlite3.connect(schema)) as connection:
-                connection.execute("CREATE TABLE wrong (word TEXT)")
-            with self.assertRaises(ValueError):
-                load_dictionary(schema)
-        from src.paths import DICTIONARY_PATH
-        self.assertEqual(DICTIONARY_PATH, ROOT / "assets" / "stardict.db")
-        self.assertIn("'assets'};assets", (ROOT / "build.py").read_text(encoding="utf-8"))
-        self.assertFalse((ROOT / "dict_mapping.json").exists())
-
-    def test_stardict_readonly_compounds_and_unit_preservation(self):
-        dictionary = load_dictionary()
-        mapping = header_mapping(["sepal length (cm)", "petal_width", "user_name", "MonthlyCharges", "用户ID"], dictionary)
-        self.assertEqual(mapping["sepal length (cm)"], "萼片长度(cm)")
-        self.assertEqual(mapping["petal_width"], "花瓣宽度")
-        self.assertEqual(mapping["user_name"], "用户名")
-        self.assertEqual(mapping["MonthlyCharges"], "每月费用")
-        self.assertNotIn("用户ID", mapping)
-        connection = dictionary.connect()
-        try:
-            self.assertEqual(connection.execute("PRAGMA query_only").fetchone()[0], 1)
-            with self.assertRaises(sqlite3.OperationalError):
-                connection.execute("CREATE TABLE should_never_exist (id INTEGER)")
-        finally:
-            connection.close()
-
-    def test_translated_public_iris_all_five_algorithms(self):
+class ManualHeaderTests(unittest.TestCase):
+    def test_custom_headers_public_iris_all_five_algorithms(self):
         data = load_iris(as_frame=True).frame
         session = DataSession()
         session.load(data, "public Iris")
-        session.translate_headers()
+        session.rename_headers({**dict(zip(data.columns[:-1], ["萼片长", "萼片宽", "花瓣长", "花瓣宽"])), "target": "目标"})
         frame = session.current
         columns = list(frame.columns)
         for algorithm in ("线性回归", "随机森林回归"):
@@ -234,7 +166,7 @@ class P3GuiTests(unittest.TestCase):
         self.assertTrue(self.app.bubble_options.winfo_ismapped())
         self.assertLessEqual(self.app.bubble_options.winfo_rooty()+self.app.bubble_options.winfo_height(),
                              self.app.palette_row.winfo_rooty())
-        self.app.translate_button.invoke()
+        self.app._change_headers(lambda: self.app.session.rename_headers({"age": "年龄", "income": "收入", "population": "人口", "category": "种类"}))
         deadline = time.monotonic() + 30
         while self.app.busy:
             self.root.update()

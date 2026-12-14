@@ -1,8 +1,8 @@
 # 智数全析 DataOmni
 
-正式版本 **1.9.0**：数据导入、清洗、可视化、智能建模、辅助优化与高级算法的 Python / Tkinter 桌面应用，支持特征工程、Apriori 关联规则、孤立森林异常检测和统计假设检验。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。
+正式版本 **1.9.1**：数据导入、清洗、可视化、智能建模、辅助优化与高级算法的 Python / Tkinter 桌面应用，支持特征工程、Apriori 关联规则、孤立森林异常检测和统计假设检验。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。
 
-当前源码与本地 release 均为 **1.9.0**，包含高级算法页签及可撤销特征工程。历史验证保留在相应报告中。本地 release 更新不代表已上传 GitHub。
+当前源码与本地 release 均为 **1.9.1**，保留高级算法与可撤销特征工程；表头操作仅提供自定义汉化和恢复原文。交付证据见 [1.9.1 交付记录](RELEASE_DELIVERY_1.9.1.md)。本地 release 更新不代表已上传 GitHub。
 
 ## 工程目录
 
@@ -11,27 +11,26 @@
 ```text
 DataOmni/
   src/
-    core/                 # 数据读写、清洗、图表、会话、建模、词典、更新
+    core/                 # 数据读写、清洗、图表、会话、建模、更新
     ui/                   # 工作台、建模、主题、控件、设置与教程视图
     paths.py              # 源码/冻结资源路径
-    version.py            # 唯一版本来源，当前为 1.9.0
+    version.py            # 唯一版本来源，当前为 1.9.1
   assets/
     DataOmni.ico
     DataOmni.png
     fonts/                # Noto Sans SC、OFL 授权与来源
-    stardict.db            # 用户提供的词典，只读使用
     examples/             # 内置公开 Iris 数据与来源说明
   tests/                  # 单元/GUI/冻结自检
   docs/                   # README、CHANGELOG、历史及当前交付报告
   tools/                  # 截图、图标生成、Windows 产物验证工具
-  release/                # 当前 1.9.0 四件套；旧版移入草稿回收站
+  release/                # 当前 1.9.1 四件套；旧版移入草稿回收站
   build.py
   installer.nsi
   start_dataomni.bat
   requirements*.txt
 ```
 
-首选双击根目录 start_dataomni.bat；也支持 `python -m src.ui.main_gui`。所有模块使用 src.core / src.ui 的显式包导入。资源通过 src.paths 定位，既支持从其他工作目录启动，也支持 PyInstaller 解包目录；不会在源码旁创建新词典。
+首选双击根目录 start_dataomni.bat；也支持 `python -m src.ui.main_gui`。所有模块使用 src.core / src.ui 的显式包导入。资源通过 src.paths 定位，既支持从其他工作目录启动，也支持 PyInstaller 解包目录。
 
 ## 启动
 
@@ -61,7 +60,7 @@ python -m venv .venv
 
 ## 全视图设置
 
-点击工具栏「设置」后整个主窗口切换为 SettingsFrame，顶部可「返回工作台」。常规设置可预览四主题；关于显示当前版本（1.9.0）并可手动「检查更新」，检查在独立线程运行、结果在页面内提示，点击「立即更新」后在软件内下载，确认保存工作后静默安装并重启。手动检查精确区分新版、同版、远端旧版和网络错误，启动检查失败仍静默。词典区显示 assets/stardict.db 的实际路径、大小和只读可用状态，不修改词典。
+点击工具栏「设置」后整个主窗口切换为 SettingsFrame，顶部可「返回工作台」。常规设置可预览四主题；关于显示当前版本（1.9.1）并可手动「检查更新」，检查在独立线程运行、结果在页面内提示，点击「立即更新」后在软件内下载，确认保存工作后静默安装并重启。手动检查精确区分新版、同版、远端旧版和网络错误，启动检查失败仍静默。设置页不再显示词典区块。
 
 主题预览同时刷新工作台和设置页。取消或未保存返回时恢复进入设置前的主题；保存后返回工作台，下次启动读取该配置。WorkbenchFrame 与 SettingsFrame 位于根窗口同一网格，通过 tkraise() 切换，工作台只被覆盖、不被销毁。训练或更新结果仍通过原有主线程提交，不丢失会话。详细迁移和验收记录见 [目录与设置视图报告](STRUCTURE_SETTINGS_DELIVERY.md)。
 
@@ -82,7 +81,7 @@ python -m venv .venv
 
 修改任意连接参数后必须重新连接，防止用旧表名读取另一数据库。缺驱动、权限不足、认证失败、连接超时、无表、表已删除或空表均有可读提示；错误不显示驱动原始消息/连接 URL。每次列举和读取单独连接并关闭，不长期占用连接池。本功能只提供元数据和整表 SELECT，不提供 SQL 编辑、写入或跨表查询；读取顺序由数据库返回，不承诺稳定排序。所有记录读入内存，大表请先在数据库准备所需分析表。
 
-SQLite 使用内置 sqlite3 + SQLAlchemy；MySQL 使用 SQLAlchemy + PyMySQL[rsa]，包含 MySQL 8 常见 RSA 密码认证依赖。版本锁文件记录本机验证值。没有打包数据库服务器，用户需已有可访问的 MySQL 服务；本轮 MySQL 驱动/参数/错误及 RSA 打包验证不等于已实测远端服务器。原始数据库内容不修改，原 SQLite 词典只读汉化功能不受影响。
+SQLite 使用内置 sqlite3 + SQLAlchemy；MySQL 使用 SQLAlchemy + PyMySQL[rsa]，包含 MySQL 8 常见 RSA 密码认证依赖。版本锁文件记录本机验证值。没有打包数据库服务器，用户需已有可访问的 MySQL 服务；本轮 MySQL 驱动/参数/错误及 RSA 打包验证不等于已实测远端服务器。数据库直连仅用于读取数据表，不修改源数据库。
 
 独立 API：
 
@@ -153,7 +152,7 @@ print(combined.attrs["batch_import_report"]["summary"])
 
 示例文件为 `assets/examples/text_reviews.csv`，可按普通 CSV 导入。它是本项目人工编写的 12 行教学文本，不是真实用户调查；来源说明在同名 `.source.json`。生成后右侧「词频分析」显示前 100 个词，左侧「导出词频 CSV / Excel」保存完整词表。词云图片继续使用原高清导出、复制和 Word/Markdown 报告入口。
 
-分析逐行累计，不自动去重文本；空值、空白和非文本单元格忽略。默认过滤常用停用词、纯标点/纯数字及不足两字符的词，英文合并大小写；使用 jieba 的本地词典，HMM 关闭，随机种子 42 保证相同输入可复现。最多接收 200 万字符，超过上限明确提示先筛选，不悄悄截断。最大词数只限制图片显示，不截断导出的完整词频。词频大小不代表情感倾向、重要性或因果关系。
+分析逐行累计，不自动去重文本；空值、空白和非文本单元格忽略。默认过滤常用停用词、纯标点/纯数字及不足两字符的词，英文合并大小写；使用 jieba 的分词词典，HMM 关闭，随机种子 42 保证相同输入可复现。最多接收 200 万字符，超过上限明确提示先筛选，不悄悄截断。最大词数只限制图片显示，不截断导出的完整词频。词频大小不代表情感倾向、重要性或因果关系。
 
 使用完整 Noto Sans SC 字体（SIL Open Font License 1.1），文件 `assets/fonts/NotoSansSC-Regular.ttf`；授权和来源/哈希同目录保留。不会复制 Windows 微软雅黑用于分发。字体基于 `src.paths` 的 `_MEIPASS` 资源根目录定位，不要求新机器安装该字体。jieba 词典、wordcloud 资源及字体随 EXE 收集；词云背景按用户参数，不随深浅主题强行覆盖。
 
@@ -230,7 +229,7 @@ save_chart(fig, "chart.svg", dpi=300)
 
 ## 三态表头与清晰预览
 
-数据预览上方有「一键汉化」「自定义汉化」「恢复原文」。一键汉化只读使用用户 stardict.db；自定义可选择字段改名，也可双击数据表表头。空白和重复名称不提交；成功后全部字段控件同步使用新列名，并清除过期图表/模型以重新分析。恢复原文只恢复当前字段的最初名称，保留清洗结果；独热编码产生的新列保留自身名称。改名可单步撤销，操作留在日志。不会用导入快照覆盖清洗后的数据，也不修改源文件。
+数据预览上方只保留相邻的「自定义汉化」「恢复原文」按钮。自定义可选择字段改名，也可双击数据表表头。空白和重复名称不提交；成功后全部字段控件同步使用新列名，并清除过期图表/模型以重新分析。恢复原文只恢复当前字段的最初名称，保留清洗结果；独热编码产生的新列保留自身名称。改名可单步撤销，操作留在日志。不会用导入快照覆盖清洗后的数据，也不修改源文件。
 
 表格数值靠右、文本/分类靠左、表头居中加粗，增加最小列宽、内容留白、主题细列线与隔行底色。列线随横向滚动和拉伸重绘，四套主题同步。预览默认前 10 行，可选范围且最多 1000 行，报告和建模使用完整当前数据。
 
@@ -280,8 +279,8 @@ report.export("analysis.md")
 1. 在「可视化」选择「小提琴图」，X 选分类字段、Y 选数值字段。图形展示各组核密度，内嵌箱线统计；样本不足或常数分组用原始点呈现，不伪造密度。每张图最多 30 类。
 2. 选择「气泡图」后出现大小字段与可选分类着色字段。X、Y、大小必须为数值；负大小报错，全零报错，至少需要一个正值。有效数据按相对大小映射至 40–600 的标记面积，图例说明源字段。数值缺失/无穷行跳过并标注，缺失分类显示「（缺失）」。不选择分类时使用统一颜色。
 3. 配色可选预设分类色盘/渐变色带（Blues、viridis、plasma、coolwarm、tab10 等），或点击「自定义颜色…」。单色用于柱状、直方、箱线、散点、无分类气泡及统一色小提琴；饼图、分类气泡与多色小提琴使用分类色盘。对话框内「选择颜色…」调用系统颜色选择器，也可输入颜色名称或 #RRGGBB；应用才生效，取消不改变原图。分类色不足时循环使用，取消勾选恢复预设方案。预览随参数更新，PNG/JPG/SVG 导出保留颜色与当前图表背景。
-4. 导入英文表头数据后，点击右侧顶部「一键汉化表头」。应用只读使用用户提供的 `assets/stardict.db`（`stardict` 表的 word/sw/translation 列），不再使用生成的 JSON 英文词典。先按完整词/短语查词（不区分大小写），再规范化大小写、空格和符号并查询现有索引；无完整短语时，只有组成词全部命中才组合中文，括号单位原样保留。规范化有歧义时不随意挑词，未知字段及已有中文/数字列名保留；冲突追加 `_2`、`_3` 等后缀。译名取本地词条的首个中文义项，复合修饰词优先取形容词义，不能保证领域多义词都符合业务含义，可撤销后调整。
-5. 汉化不改数据值、行数、索引、原始快照或源文件。清洗/绘图/建模字段与表格同步更新，旧模型及图表失效；保留一次撤销并记录表头映射日志。无匹配时不覆盖已有撤销状态。只有表头被汉化，单元格英文内容仍保留。
+4. 导入英文表头数据后，点击右侧「自定义汉化」，选择字段并输入新列名，或直接双击表头修改。点击「恢复原文」恢复最初列名；不再依赖自动翻译词典。
+5. 手动改名不改数据值、行数、索引、原始快照或源文件。清洗/绘图/建模字段与表格同步更新，旧模型及图表失效；保留一次撤销并记录改名日志。恢复原文不回滚清洗后的数据。
 
 独立调用保持原有参数兼容，新增参数全部为可选关键字：
 
@@ -291,7 +290,7 @@ from src.core.data_session import DataSession
 
 session = DataSession()
 session.load(df, "my_data.csv")
-mapping = session.translate_headers()  # 默认读取本地词典，可撤销
+mapping = session.rename_headers({"age": "年龄", "income": "收入", "population": "人口", "category": "种类"})  # 用户指定名称，可撤销
 fig = generate_chart(session.current, "bubble", x="年龄", y="收入",
                      size="人口", hue="种类", colors=["#0f62fe", "#ff832b"])
 save_chart(fig, "bubble.svg")
@@ -307,7 +306,6 @@ save_chart(fig, "bubble.svg")
 | `src/core/data_cleaner.py` | `handle_missing`、`detect_outliers`、`handle_outliers`、`remove_duplicates`、`normalize_data`、`one_hot_encode`、`label_encode` |
 | `src/core/chart_generator.py` | `generate_chart` 返回 Matplotlib Figure，`save_chart` 保存图片 |
 | `src/core/data_session.py` | 当前 DataFrame、原始快照、一步撤销、操作文字 |
-| `src/core/header_translator.py` / `src/core/stardict_dictionary.py` / `assets/stardict.db` | 只读、按需查询用户本地 StarDict 词典，提取译义并安全重命名 |
 | `src/core/model_trainer.py` | 独立的回归、分类、聚类训练，评估图表及结果导出 |
 | `src/ui/model_gui.py` | 智能建模控件、异步训练和结果预览/导出 |
 | `src/ui/main_gui.py` | Tkinter 布局、输入校验、按钮绑定、后台任务结果提交 |
@@ -316,7 +314,7 @@ save_chart(fig, "bubble.svg")
 | `build.py` / `installer.nsi` | PyInstaller 单文件构建、NSIS 当前用户安装包及四件套校验 |
 | `tests/frozen_smoke.py` | 隔离环境下源码与 EXE 共用的离线功能验收 |
 | `src/ui/ui_widgets.py` | DPI 感知、图标、Tooltip 及 Grid 行列辅助，仅作用于界面 |
-| `src/ui/settings_frame.py` | 主窗口设置视图、主题事务、手动后台更新及词典状态 |
+| `src/ui/settings_frame.py` | 主窗口设置视图、主题事务、手动后台更新 |
 | `src/paths.py` | 统一源码与单文件冻结资源路径 |
 | `assets/DataOmni.ico` / `assets/DataOmni.png` | 软件专属多尺寸图标及品牌源图 |
 | `tools/generate_icon.py` / `tools/inspect_modern_ui.py` | 图标生成、真实 Tk 截图与缩放布局记录 |
@@ -379,7 +377,7 @@ export_data(df, "cleaned.xlsx")
 
 PyInstaller 使用 `--icon assets/DataOmni.ico`，并将 ICO 与 assets 目录放入单文件资源；安装包同步使用该图标。修改图标后可用 `tools/generate_icon.py` 重生成，无需新增图形依赖（Pillow 已由现有绘图依赖提供）。
 
-P3-1 构建收集用户提供的 `assets/stardict.db`，并显式包含 SVG/PDF 导出后端，避免冻结后动态加载遗漏。冻结自检新增词典汉化、小提琴/气泡自定义色盘和 PNG/JPG/SVG 导出。该数据库为 851,288,064 字节（约 812 MiB），不整库加载、不写入或创建索引；单文件包将包含它，体积与首次解包耗时相应增加。源码运行需保留数据库在 assets 目录；缺失/格式不符会提示，绝不回退到另一份英文词表。
+1.9.1 打包按清单收集图标、示例、字体及其授权文件，不再收集表头翻译数据库或自动翻译模块。SVG/PDF 后端、jieba 分词资源和其他分析依赖继续保留。
 
 ```powershell
 # 先运行 tests 中的全部回归，再构建。编译器不在 PATH 时显式指定路径。

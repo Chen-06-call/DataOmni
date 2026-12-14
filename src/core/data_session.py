@@ -3,7 +3,6 @@ from dataclasses import dataclass, field
 
 import pandas as pd
 from src.core.optimization_support import build_operation_record, compare_quality
-from src.core.header_translator import load_dictionary, header_mapping
 
 
 @dataclass
@@ -62,27 +61,6 @@ class DataSession:
             "撤销上一步清洗", (), {}, before, restored))
         self.history.append("已撤销上一步")
 
-    def translate_headers(self, dictionary=None, *, normalize=True):
-        """汉化沿用一次撤销与操作日志；无匹配时不覆盖现有撤销快照。"""
-        if self.current is None:
-            raise ValueError("请先导入数据。")
-        dictionary = load_dictionary() if dictionary is None else dictionary
-        # 自定义名称之后仍可重新一键汉化：优先按字段最初身份查词，而非猜测新中文名。
-        lookup = [self.column_origins.get(c, c) for c in self.current.columns]
-        translated = header_mapping(lookup, dictionary, normalize=normalize)
-        planned = {c: translated.get(origin, c) for c, origin in zip(self.current.columns, lookup)}
-        used = {c for c, value in planned.items() if c == value}
-        mapping = {}
-        for c, value in planned.items():
-            if c == value: continue
-            base, suffix = value, 2
-            while value in used:
-                value = f"{base}_{suffix}"; suffix += 1
-            mapping[c] = value
-            used.add(value)
-        if mapping:
-            self.rename_headers(mapping, operation_type="表头汉化", parameters={"忽略大小写与符号": normalize})
-        return mapping
 
     def rename_headers(self, mapping, *, operation_type="自定义表头", parameters=None):
         """事务性改名，校验全部通过才提交；保留一步撤销和原始字段身份。"""
