@@ -110,6 +110,9 @@ def main():
     if importlib.util.find_spec("PyInstaller") is None:
         parser.error("缺少构建依赖，请经授权在项目 .venv 安装 requirements-build.txt。")
     nsis = find_nsis(args.makensis)
+    installer_source = (ROOT / "installer.nsi").read_text(encoding="utf-8")
+    if "SetOverwrite on" not in installer_source or "InstallDirRegKey" not in installer_source:
+        raise RuntimeError("NSIS 必须支持原安装目录覆盖，以匹配内嵌静默更新。")
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S-%f")
     work = ROOT / "草稿" / "build" / stamp
     candidate = work / "candidate"

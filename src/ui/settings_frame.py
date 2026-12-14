@@ -4,7 +4,7 @@ from __future__ import annotations
 import queue
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, messagebox
 
 from src.core import updater
 from src.core.header_translator import load_dictionary
@@ -29,6 +29,13 @@ class SettingsFrame(ttk.Frame):
         self.update_results = queue.Queue()
         self.poll_id = None
         self.active_update = None
+        self.download_cancel = threading.Event()
+        self.download_thread = None
+        self.download_window = None
+        self.download_events = queue.Queue()
+        self.download_poll_id = None
+        self.download_progress_lock = threading.Lock()
+        self.download_latest_progress = None
         self.theme_buttons = []
         self._build()
 
@@ -94,7 +101,7 @@ class SettingsFrame(ttk.Frame):
         self.check_progress.grid_remove()
         ttk.Label(about, textvariable=self.update_message, style="Muted.TLabel", wraplength=px(310), justify="left").grid(
             row=5, column=0, sticky="ew", pady=(px(4), 0))
-        self.download_button = ttk.Button(about, text="前往下载新版本", command=self.download_update, style="Primary.TButton")
+        self.download_button = ttk.Button(about, text="立即更新", command=self.download_update, style="Primary.TButton")
         self.download_button.grid(row=6, column=0, sticky="w", pady=px(8))
         self.download_button.grid_remove()
 
@@ -201,17 +208,150 @@ class SettingsFrame(ttk.Frame):
             self.update_message.set("检查更新失败，请检查网络连接")
 
     def download_update(self):
-        if self.active_update is None:
+        if self.active_update is None or self.download_thread is not None and self.download_thread.is_alive():
             return
-        import webbrowser
+        if self.app.busy:
+            self.app.status_var.set("当前任务仍在处理中，请完成后再更新。")
+            return
+        if not messagebox.askyesno("确认更新", "更新将重启软件，未保存的当前数据可能丢失，是否继续？", parent=self):
+            return
+        self._close_download_window()
+        self.download_cancel.clear()
+        self.download_latest_progress = None
+        self.download_events = queue.Queue()
+        win = tk.Toplevel(self)
+        self.download_window = win
+        win.title("正在下载 DataOmni 更新")
+        win.transient(self.winfo_toplevel())
+        win.grab_set()
+        win.resizable(False, False)
+        win.protocol("WM_DELETE_WINDOW", self.cancel_download)
+        panel = ttk.Frame(win, padding=self.app.px(22))
+        panel.pack(fill="both", expand=True)
+        title = ttk.Label(panel, text=f"下载 v{self.active_update.version} 更新包", style="Section.TLabel")
+        title.grid(row=0, column=0, columnspan=2, sticky="w")
+        self.download_detail = tk.StringVar(value="准备下载…")
+        ttk.Label(panel, textvariable=self.download_detail, style="Muted.TLabel").grid(row=1, column=0, columnspan=2, sticky="w", pady=(8, 10))
+        self.download_progress = ttk.Progressbar(panel, mode="determinate", length=self.app.px(360), maximum=100)
+        self.download_progress.grid(row=2, column=0, columnspan=2, sticky="ew")
+        self.download_cancel_button = ttk.Button(panel, text="取消下载", command=self.cancel_download, style="Secondary.TButton")
+        self.download_cancel_button.grid(row=3, column=1, sticky="e", pady=(16, 0))
+        self.download_retry_button = ttk.Button(panel, text="重试", command=self.download_update, style="Primary.TButton")
+        self.download_retry_button.grid(row=3, column=0, sticky="w", pady=(16, 0))
+        self.download_retry_button.grid_remove()
+        self.app._apply_native_theme(win)
+        win.update_idletasks()
+        win.geometry(f"+{max(0, self.app.root.winfo_rootx() + (self.app.root.winfo_width()-win.winfo_reqwidth())//2)}+{max(0, self.app.root.winfo_rooty() + (self.app.root.winfo_height()-win.winfo_reqheight())//2)}")
+        info = self.active_update
+        def progress(done, total, elapsed):
+            with self.download_progress_lock:
+                self.download_latest_progress = (done, total, elapsed)
+        def worker():
+            try:
+                result = updater.download_update(info.download_url, cancel_event=self.download_cancel,
+                                                 progress_callback=progress, expected_sha256=info.sha256)
+                self.download_events.put(("finished", result))
+            except updater.UpdateCancelled:
+                self.download_events.put(("cancelled", None))
+            except Exception as exc:
+                self.download_events.put(("failed", exc))
+        self.download_thread = threading.Thread(target=worker, daemon=True, name="DataOmni-download")
+        self.download_thread.start()
+        self.download_poll_id = self.after(100, self._poll_download)
+
+    def _poll_download(self):
+        self.download_poll_id = None
+        if self.closed:
+            return
+        with self.download_progress_lock:
+            progress = self.download_latest_progress
+            self.download_latest_progress = None
+        if progress:
+            self._download_progress(*progress)
         try:
-            if not webbrowser.open(self.active_update.download_url):
-                raise RuntimeError("无法打开默认浏览器，请稍后重试。")
+            kind, value = self.download_events.get_nowait()
+        except queue.Empty:
+            self.download_poll_id = self.after(100, self._poll_download)
+            return
+        if self.download_cancel.is_set():
+            self._download_cancelled()
+        elif kind == "finished":
+            self._download_finished(value)
+        elif kind == "cancelled":
+            self._download_cancelled()
+        else:
+            self._download_failed(value)
+
+    def _download_progress(self, done, total, elapsed):
+        if not self.download_window or not self.download_window.winfo_exists():
+            return
+        done_mb = done / 1048576
+        rate = done / max(elapsed, 1e-6)
+        if total:
+            self.download_progress.stop()
+            self.download_progress.configure(mode="determinate")
+            percent = min(100, done * 100 / total)
+            self.download_progress.configure(value=percent)
+            remain = max(0, total - done) / max(rate, 1e-6)
+            self.download_detail.set(f"{percent:.1f}% · {done_mb:.1f}/{total/1048576:.1f} MB · 剩余约 {remain:.0f} 秒")
+        else:
+            if self.download_progress.cget("mode") != "indeterminate":
+                self.download_progress.configure(mode="indeterminate")
+                self.download_progress.start(15)
+            self.download_detail.set(f"已下载 {done_mb:.1f} MB · 大小未知，剩余时间待估算")
+
+    def cancel_download(self):
+        self.download_cancel.set()
+        self.download_cancel_button.configure(state="disabled")
+        self.download_detail.set("正在取消下载…")
+
+    def _download_cancelled(self):
+        self.download_thread = None
+        if self.download_window and self.download_window.winfo_exists():
+            self.download_window.grab_release(); self.download_window.destroy()
+        self.download_window = None
+        self.app.status_var.set("更新下载已取消")
+
+    def _download_failed(self, exc):
+        self.download_thread = None
+        if self.download_window and self.download_window.winfo_exists():
+            self.download_progress.stop()
+            self.download_detail.set("更新失败：" + str(exc)[:100])
+            self.download_window.protocol("WM_DELETE_WINDOW", self._close_download_window)
+            self.download_cancel_button.configure(text="关闭", state="normal", command=self._close_download_window)
+            self.download_retry_button.grid()
+        self.app.status_var.set("更新包下载失败，可重试")
+
+    def _close_download_window(self):
+        if self.download_window and self.download_window.winfo_exists():
+            self.download_window.grab_release(); self.download_window.destroy()
+        self.download_window = None
+
+    def _download_finished(self, result):
+        self.download_thread = None
+        try:
+            if self.app.busy:
+                raise RuntimeError("当前任务仍在处理中，请完成后再更新。")
+            if not messagebox.askyesno("准备重启更新", "更新包已下载。即将重启并更新，请确认当前工作已保存。\n现在安装并重启？选择“否”可继续分析。", parent=self.download_window or self):
+                self._close_download_window()
+                self.app.status_var.set("更新包已下载，已取消本次安装；当前数据保留")
+                return
+            script = updater.create_update_script(result.path)
+            updater.launch_update_script(script)
+            self._close_download_window()
+            self.app.close(force=True)
         except Exception as exc:
-            self.app.error(exc)
+            self._download_failed(exc)
 
     def dispose(self):
         self.closed = True
+        self.download_cancel.set()
+        if self.download_poll_id is not None:
+            self.after_cancel(self.download_poll_id)
+            self.download_poll_id = None
+        if self.download_window and self.download_window.winfo_exists():
+            self.download_window.grab_release(); self.download_window.destroy()
+            self.download_window = None
         if self.poll_id is not None:
             self.after_cancel(self.poll_id)
             self.poll_id = None

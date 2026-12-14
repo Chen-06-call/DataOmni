@@ -431,7 +431,7 @@ class DataOmniApp:
             self.update_monitor.start()
 
     def _offer_update(self, info):
-        """在 Tk 主线程显示非模态提示，只有点击下载才打开浏览器。"""
+        """在 Tk 主线程提示新版；显式确认后进入内嵌下载。"""
         if self.closed:
             return
         self.available_update = info
@@ -453,19 +453,17 @@ class DataOmniApp:
         panel.pack(fill="both", expand=True)
         ttk.Label(panel, text=f"发现新版本 v{info.version}", style="Title.TLabel").pack(anchor="w")
         ttk.Label(panel, text=f"当前版本 {__version__}  ·  {info.update_time}", style="Muted.TLabel").pack(anchor="w", pady=8)
-        ttk.Label(panel, text="是否前往下载？您可以稍后继续当前分析。", style="Muted.TLabel").pack(anchor="w", pady=8)
+        ttk.Label(panel, text="可在软件内下载安装并重启，或稍后继续当前分析。", style="Muted.TLabel").pack(anchor="w", pady=8)
         ttk.Label(panel, text=info.release_notes[:1000], wraplength=self.px(460), justify="left").pack(anchor="w", pady=8)
         def download():
-            import webbrowser
-            try:
-                if not webbrowser.open(info.download_url):
-                    raise RuntimeError("无法打开默认浏览器，请稍后重试。")
-            except Exception as exc:
-                self.error(exc)
+            win.destroy()
+            self.open_settings()
+            self.settings_frame.active_update = info
+            self.settings_frame.download_update()
         buttons = ttk.Frame(panel)
         buttons.pack(fill="x", pady=(16, 0))
         ttk.Button(buttons, text="稍后再说", command=win.destroy).pack(side="right")
-        ttk.Button(buttons, text="前往下载新版本", command=download, style="Primary.TButton").pack(side="right", padx=8)
+        ttk.Button(buttons, text="立即更新", command=download, style="Primary.TButton").pack(side="right", padx=8)
         self._apply_native_theme(win)
         win.resizable(False, False)
         win.update_idletasks()
@@ -1877,8 +1875,10 @@ class DataOmniApp:
             return
         self.txt_window = TxtConverterDialog(self)
 
-    def close(self):
-        if self.busy and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
+    def close(self, *, force=False):
+        if self.closed:
+            return
+        if self.busy and not force and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         self.closed = True
         self.preview_interactions.dispose()

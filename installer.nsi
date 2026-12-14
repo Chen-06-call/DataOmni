@@ -6,6 +6,7 @@ Unicode true
 Name "智数全析 DataOmni ${APP_VERSION}"
 OutFile "${OUTPUT_FILE}"
 InstallDir "$LOCALAPPDATA\Programs\DataOmni"
+InstallDirRegKey HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\DataOmni" "InstallLocation"
 RequestExecutionLevel user
 SetCompressor /SOLID lzma
 VIProductVersion "${APP_VERSION}.0"
@@ -25,7 +26,12 @@ VIAddVersionKey /LANG=1033 "LegalCopyright" "DataOmni contributors"
 Section "DataOmni"
   SetShellVarContext current
   SetOutPath "$INSTDIR"
+  SetOverwrite on
+  ClearErrors
   File "${EXE_FILE}"
+  IfErrors 0 +3
+    SetErrorLevel 1
+    Quit
   WriteUninstaller "$INSTDIR\Uninstall.exe"
   CreateDirectory "$SMPROGRAMS\DataOmni"
   CreateShortcut "$SMPROGRAMS\DataOmni\DataOmni.lnk" "$INSTDIR\DataOmni.exe"

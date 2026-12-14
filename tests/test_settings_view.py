@@ -157,8 +157,10 @@ class SettingsViewTests(unittest.TestCase):
             self.assertNotEqual(workers[0], main_thread)
             self.assertIn("0.2.0", page.update_message.get())
             browser.assert_not_called()
-            page.download_button.invoke()
-            browser.assert_called_once_with(info.download_url)
+            with patch("src.ui.settings_frame.messagebox.askyesno", return_value=False) as confirm:
+                page.download_button.invoke()
+                confirm.assert_called_once()
+            browser.assert_not_called()
         with patch("src.ui.settings_frame.updater.check_update_status", return_value=UpdateCheckResult("error")):
             page.check_button.invoke()
             self.wait_update()

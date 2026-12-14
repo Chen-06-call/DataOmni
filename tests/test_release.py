@@ -53,7 +53,7 @@ class ReleaseGuiTests(unittest.TestCase):
         self.assertIs(first, self.app.settings_frame)
         first.cancel()
 
-    def test_update_prompt_browser_only_on_click(self):
+    def test_update_prompt_enters_embedded_download_on_click(self):
         from tkinter import ttk
         info = UpdateInfo("0.0.1", "测试新版本", build.DOWNLOAD_URL, "2026-12-11")
         with patch("webbrowser.open", return_value=True) as browser:
@@ -64,12 +64,14 @@ class ReleaseGuiTests(unittest.TestCase):
                 yield widget
                 for child in widget.winfo_children():
                     yield from walk(child)
-            # 设置页也有下载按钮；此测试应操作新版本提示本身，不能误选隐藏的设置按钮。
+            # 设置页也有更新入口；通知按钮应把信息交给 SettingsFrame，不能打开浏览器。
             prompt = next(child for child in self.root.winfo_children() if isinstance(child, tk.Toplevel))
             button = next(widget for widget in walk(prompt)
-                          if isinstance(widget, ttk.Button) and widget.cget("text") == "前往下载新版本")
-            button.invoke()
-            browser.assert_called_once_with(info.download_url)
+                          if isinstance(widget, ttk.Button) and widget.cget("text") == "立即更新")
+            with patch("src.ui.settings_frame.messagebox.askyesno", return_value=False) as confirm:
+                button.invoke()
+                confirm.assert_called_once()
+            browser.assert_not_called()
 
     def test_startup_monitor_canceled_on_close(self):
         with patch("src.core.updater.check_for_update", return_value=None):

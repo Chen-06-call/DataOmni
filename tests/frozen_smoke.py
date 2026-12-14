@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import sys
 import time
+import threading
 import traceback
 
 
@@ -766,6 +767,36 @@ def run(report: Path) -> int:
                                                "undo_restores_source": True, "snownlp_model_bundled": True,
                                                "real_dashboard_button_browser_open": True, "real_sentiment_button": True}
         result["checks"].append("1.7.0 / four-panel offline Plotly HTML with embedded JS / real SnowNLP scores and labels / two appended columns / session undo")
+        # 1.8.0：冻结程序下载流、NSIS 更新助手及真实进度控件（不退出自检进程）。
+        from src.core import updater as update_core
+        from unittest.mock import Mock
+        update_payload = b"MZ" + b"x" * 4096
+        update_response = Mock(status_code=200, url=DOWNLOAD_URL)
+        update_response.headers = {"Content-Length": str(len(update_payload))}
+        update_response.__enter__ = Mock(return_value=update_response)
+        update_response.__exit__ = Mock(return_value=False)
+        update_response.iter_content.return_value = [update_payload]
+        with patch("src.core.updater.requests.Session.get", return_value=update_response):
+            downloaded = update_core.download_update(DOWNLOAD_URL, out / "v180-setup-fixture.exe")
+        script = update_core.create_update_script(downloaded.path, restart_executable=out / "installed/DataOmni.exe", elevate=False)
+        assert script.is_file() and b"EncodedCommand" in script.read_bytes()
+        app.open_settings()
+        page = app.settings_frame
+        page.active_update = update_core.UpdateInfo("9.0.0", "offline smoke", DOWNLOAD_URL, "2026-12-14")
+        def download_fixture(*args, **kwargs):
+            kwargs["progress_callback"](1048576, 4194304, 1)
+            kwargs["cancel_event"].wait(10)
+            raise update_core.UpdateCancelled()
+        with patch("src.ui.settings_frame.messagebox.askyesno", return_value=True), patch.object(update_core, "download_update", side_effect=download_fixture):
+            page.download_update()
+            deadline = time.monotonic() + 5
+            while "25.0%" not in page.download_detail.get():
+                root.update();time.sleep(.01);assert time.monotonic() < deadline
+            page.cancel_download()
+            while page.download_window is not None:
+                root.update();time.sleep(.01);assert time.monotonic() < deadline
+        page.cancel()
+        result["silent_update_v180"] = {"download_stream": True, "nsis_script": True, "progress_and_cancel": True, "external_install_executed": False}
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
