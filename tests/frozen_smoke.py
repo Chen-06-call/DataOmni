@@ -727,6 +727,45 @@ def run(report: Path) -> int:
         dialog.close()
         result["mixed_v161"] = {"types": 7, "jitter_points": 150, "box_violin_area": True, "same_and_dual_axes": True}
         result["checks"].append("1.6.1 / seven types / box and violin + 150 jitter observations / area / same and dual axes / PNG-JPG-SVG")
+        # 1.7.0：离线 Plotly HTML、本地 SnowNLP 模型及工作台两列提交。
+        from src.core.chart_generator import generate_interactive_dashboard
+        from src.core.data_cleaner import analyze_sentiment
+        from unittest.mock import patch
+        dashboard = out / "v170-dashboard.html"
+        with patch("webbrowser.open") as browser:
+            generated = generate_interactive_dashboard(data, {"output": dashboard, "template": "plotly_white"})
+            assert generated == dashboard and dashboard.is_file() and dashboard.stat().st_size > 1_000_000
+            html = dashboard.read_text(encoding="utf-8")
+            assert "\\u5206\\u7c7b\\u9891\\u6b21" in html and "\\u591a\\u7ef4\\u6563\\u70b9" in html and "plotly.js" in html.lower()
+            browser.assert_called_once()
+        sentiment_input = pd.DataFrame({"评论": ["这个产品很好，非常喜欢", "物流太慢了，质量很差", "一般"], "分组": ["A", "B", "C"]})
+        sentiment_output, sentiment_counts = analyze_sentiment(sentiment_input, "评论")
+        assert {"Sentiment_Score", "Sentiment_Label"}.issubset(sentiment_output)
+        assert sentiment_output.Sentiment_Score.dropna().between(0, 1).all()
+        app._loaded(sentiment_input, "sentiment smoke")
+        app.open_sentiment_dialog()
+        sentiment_window = app.sentiment_window
+        panel = sentiment_window.winfo_children()[0]
+        next(w for w in panel.winfo_children() if w.winfo_class() == "TCombobox").set("评论")
+        next(w for w in panel.winfo_children() if w.winfo_class() == "TButton" and w.cget("text") == "开始分析").invoke()
+        assert app.busy
+        wait_v110()
+        assert "Sentiment_Label" in app.session.current
+        assert int(app.figure.dataomni_sentiment_counts.sum()) == 3
+        save_chart(app.figure, out / "v170-sentiment.png")
+        app.session.undo(); app.refresh()
+        assert "Sentiment_Label" not in app.session.current
+        # 真实冻结 UI 入口调用默认浏览器；保留生成文件供浏览器渲染验收。
+        app._loaded(data, "dashboard frozen Iris")
+        app.dashboard_button.invoke(); assert app.busy; wait_v110()
+        import shutil
+        shutil.copy2(app.dashboard_path, out / "v170-dashboard-from-ui.html")
+        assert "交互看板已生成并打开" in app.status_var.get()
+        result["dashboard_sentiment_v170"] = {"html_bytes": dashboard.stat().st_size, "html_embeds_plotly": True,
+                                               "sentiment_rows": len(sentiment_output), "sentiment_counts": sentiment_counts.to_dict(),
+                                               "undo_restores_source": True, "snownlp_model_bundled": True,
+                                               "real_dashboard_button_browser_open": True, "real_sentiment_button": True}
+        result["checks"].append("1.7.0 / four-panel offline Plotly HTML with embedded JS / real SnowNLP scores and labels / two appended columns / session undo")
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

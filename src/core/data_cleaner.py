@@ -7,6 +7,38 @@ import re
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 
+def analyze_sentiment(frame: pd.DataFrame, column: str):
+    """使用 SnowNLP 为中文文本追加分数与标签；返回副本及标签计数。"""
+    if not isinstance(frame, pd.DataFrame) or frame.empty or not frame.columns.is_unique or column not in frame.columns:
+        raise ValueError("请选择有效的文本字段。")
+    if any(c in frame for c in ("Sentiment_Score", "Sentiment_Label")):
+        raise ValueError("已存在 Sentiment_Score 或 Sentiment_Label 列，请先重命名，避免覆盖原数据。")
+    if is_numeric_dtype(frame[column]) or is_bool_dtype(frame[column]):
+        raise ValueError("情感分析需要文本字段，请选择中文评论等文本列。")
+    try:
+        from snownlp import SnowNLP
+    except ImportError as exc:
+        raise ValueError("缺少中文情感分析依赖 snownlp，请安装后重试。") from exc
+    result = frame.copy(deep=True)
+    scores, labels = [], []
+    for value in result[column]:
+        if not isinstance(value, str) or not value.strip():
+            score, label = np.nan, "中性"
+        else:
+            try:
+                score = float(SnowNLP(value).sentiments)
+                if not np.isfinite(score) or not 0 <= score <= 1:
+                    raise ValueError("模型得分超出有效范围")
+            except Exception as exc:
+                raise ValueError(f"文本字段「{column}」第 {len(scores)+1} 行无法完成情感分析。") from exc
+            label = "正向" if score > .6 else "负向" if score < .4 else "中性"
+        scores.append(score); labels.append(label)
+    result["Sentiment_Score"] = scores
+    result["Sentiment_Label"] = labels
+    counts = pd.Series(labels, name="数量").value_counts().reindex(["正向", "中性", "负向"], fill_value=0)
+    return result, counts
+
+
 def explode_multivalue_column(df: pd.DataFrame, column: str, delimiter: str = ",",
                               remove_brackets: bool = True) -> pd.DataFrame:
     """按分隔符把一列多值文本拆成多行，保持其他列并复制到每个拆分值。

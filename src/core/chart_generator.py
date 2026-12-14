@@ -35,6 +35,12 @@ def _category_frequency(frame, column):
     return counts, note
 
 
+def generate_interactive_dashboard(df, config=None):
+    """生成离线可交互 HTML；实现分离以避免启动时导入 Plotly。"""
+    from src.core.interactive_dashboard import generate_dashboard
+    return generate_dashboard(df, config)
+
+
 def _frequency_chart(frame, kind, x, *, title, xlabel, ylabel, palette, color, colors):
     """四种无 Y 分类图共享完整频数，避免不同图表各自截取造成统计不一致。"""
     if x not in frame:

@@ -30,7 +30,8 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 import src.core.data_cleaner as cleaner
-from src.core.chart_generator import CHART_TYPES, generate_chart, generate_wordcloud, save_chart
+from src.core.chart_generator import (CHART_TYPES, generate_chart, generate_wordcloud, save_chart,
+                                      generate_interactive_dashboard)
 from src.core.text_analysis import text_columns
 from src.ui.data_preview import MAX_PREVIEW_ROWS, preview_limit, prepare_summary, find_rows, PreviewInteractions
 from src.core.data_session import DataSession
@@ -661,6 +662,9 @@ class DataOmniApp:
         self.add_tooltip(self.multivalue_button, "按指定分隔符把一个单元格中的多个值拆成多行；原始数据保留在会话撤销快照中")
         self.diagnose_button = self._button(clean_page, "🔍 缺失值诊断", lambda: self.guard(self.missing_panel.diagnose), rule="data")
         stack(self.diagnose_button, pady=(8, 4))
+        self.sentiment_button = self._button(clean_page, "💬 文本情感分析", lambda: self.guard(self.open_sentiment_dialog), rule="data")
+        stack(self.sentiment_button, pady=(8, 4))
+        self.add_tooltip(self.sentiment_button, "选择中文文本列，追加 Sentiment_Score 和 Sentiment_Label；分析作为一步操作可撤销")
         self.missing_var = tk.StringVar(value="均值填充")
         stack(self._combo(clean_page, self.missing_var, ["删除缺失行", "均值填充", "中位数填充", "众数填充", "自定义填充"], rule="data"), pady=(8, 4))
         self.custom_var = tk.StringVar()
@@ -699,6 +703,9 @@ class DataOmniApp:
         stack(ttk.Label(self.composite_options, text="分别配置两张图的类型、字段与聚合方式。", style="Muted.TLabel", wraplength=px(280)))
         self.composite_button = self._button(self.composite_options, "配置主图 / 副图", self.open_composite, rule="data")
         stack(self.composite_button, pady=4)
+        self.dashboard_button = self._button(viz_page, "📊 生成网页交互看板", lambda: self.guard(self.generate_dashboard), rule="data", primary=True)
+        stack(self.dashboard_button, pady=(0, 8))
+        self.add_tooltip(self.dashboard_button, "生成包含分类频次、数值分布、多维散点和趋势折线的离线 HTML 看板，并用浏览器打开")
         self.text_var, self.max_words_var, self.word_background_var = tk.StringVar(), tk.StringVar(value="200"), tk.StringVar(value="white")
         self.word_options = ttk.Frame(viz_page)
         stack(self.word_options, pady=(2, 6))
@@ -1499,6 +1506,60 @@ class DataOmniApp:
         if previous is not None and previous.win.winfo_exists(): previous.close()
         self.composite_dialog = CompositeDialog(self, kind)
 
+    def generate_dashboard(self):
+        if self.session.current is None:
+            raise ValueError("请先导入数据。")
+        frame = self.session.current.copy(deep=True)
+        theme = "plotly_dark" if self.theme_key in {"ibm_dark", "warm_dark"} else "plotly_white"
+        def success(path):
+            self.dashboard_path = path
+            return "交互看板已生成并打开：" + str(path)
+        self.run_job("生成网页交互看板 · Loading", lambda: generate_interactive_dashboard(frame, {"template": theme}), success)
+
+    def open_sentiment_dialog(self):
+        if self.session.current is None:
+            raise ValueError("请先导入数据。")
+        from src.core.text_analysis import text_columns
+        columns = text_columns(self.session.current)
+        if not columns:
+            raise ValueError("当前数据没有可分析的文本字段。")
+        win = tk.Toplevel(self.root); win.title("中文情感分析"); win.transient(self.root)
+        panel = ttk.Frame(win, padding=self.px(20)); panel.grid(sticky="nsew"); panel.columnconfigure(0, weight=1)
+        ttk.Label(panel, text="中文情感分析", style="Section.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Label(panel, text="SnowNLP 分数范围 0–1：>0.6 正向，<0.4 负向，其余中性。", style="Muted.TLabel", wraplength=self.px(360)).grid(row=1, column=0, sticky="w", pady=(6, 12))
+        selected = tk.StringVar(value=columns[0])
+        ttk.Label(panel, text="文本字段").grid(row=2, column=0, sticky="w")
+        combo = ttk.Combobox(panel, values=columns, textvariable=selected, state="readonly")
+        combo.grid(row=3, column=0, sticky="ew", pady=(4, 12))
+        note = tk.StringVar(value="结果会追加 Sentiment_Score / Sentiment_Label 两列，并保留一步撤销。")
+        ttk.Label(panel, textvariable=note, style="Muted.TLabel", wraplength=self.px(360)).grid(row=4, column=0, sticky="w", pady=5)
+        def accept():
+            column = selected.get(); win.destroy(); frame = self.session.current.copy(deep=True)
+            def work():
+                result, counts = cleaner.analyze_sentiment(frame, column)
+                fig = generate_chart(result, "bar", "Sentiment_Label", title=f"{column} · 中文情感占比",
+                                     colors=[{"正向": "#24a148", "中性": "#8d8d8d", "负向": "#da1e28"}[c] for c in result.Sentiment_Label.value_counts().index])
+                axis = fig.axes[0]
+                for patch, count in zip(axis.patches, result.Sentiment_Label.value_counts().to_numpy()):
+                    text = axis.text(patch.get_x()+patch.get_width()/2, count, f"{int(count)} · {count/len(result):.1%}", ha="center", va="bottom")
+                    text.set_gid("dataomni-bar-label")
+                axis.margins(y=.2)
+                fig.supxlabel("SnowNLP 通用模型；>0.6 正向，<0.4 负向；空白/非文本未评分并归中性。结果仅供参考。", fontsize=8)
+                fig.dataomni_sentiment_counts = counts.copy(); fig.dataomni_report_name = "中文情感分布"
+                # 大数据质量统计与撤销快照同既有清洗路径在后台完成，主线程只刷新控件。
+                self.session.commit(result, "文本情感分析：" + column, operation_type="文本情感分析", fields=[column], parameters={"阈值": "正向>0.6；负向<0.4", "空白或非文本": "不评分，归中性"})
+                return result, fig, prepare_summary(self.session.current)
+            def success(pair):
+                result, fig, summary = pair
+                self._prepared_summary = summary
+                self.refresh(); self._present_chart(fig, select_tab=True)
+                return f"文本情感分析完成：{len(result):,} 行，已追加两列"
+            self.run_job("文本情感分析 · Loading", work, success)
+        ttk.Button(panel, text="开始分析", command=accept, style="Primary.TButton").grid(row=5, column=0, sticky="ew", pady=(14, 4))
+        ttk.Button(panel, text="取消", command=win.destroy).grid(row=6, column=0, sticky="ew")
+        self._apply_native_theme(win)
+        self.sentiment_window = win
+
     def open_pca(self):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
@@ -1717,7 +1778,7 @@ class DataOmniApp:
     def _schedule_chart_preview(self):
         if self.session.current is None or self.figure is None or not hasattr(self, "chart_tab"):
             return
-        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite"):
+        if hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts"):
             # 独立 PCA 配置的计算结果不能被普通图表参数防抖回调覆盖。
             return
         if self._chart_preview_after is not None:
@@ -1726,7 +1787,7 @@ class DataOmniApp:
 
     def _preview_chart(self):
         self._chart_preview_after = None
-        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite")):
+        if self.figure is not None and (hasattr(self.figure, "dataomni_pca") or hasattr(self.figure, "dataomni_composite") or hasattr(self.figure, "dataomni_sentiment_counts")):
             return
         if self.busy:
             self._chart_preview_after = self.root.after(300, self._preview_chart)
@@ -1828,6 +1889,8 @@ class DataOmniApp:
             self.pca_dialog.close()
         if getattr(self, "composite_dialog", None) is not None and self.composite_dialog.win.winfo_exists():
             self.composite_dialog.close()
+        if getattr(self, "sentiment_window", None) is not None and self.sentiment_window.winfo_exists():
+            self.sentiment_window.destroy()
         for picker in (self.kind_combo, self.text_combo, self.x_combo, self.y_combo, self.size_combo, self.hue_combo, self.model_panel.target_combo):
             picker.close()
         if self._settings_frame is not None: self._settings_frame.dispose()

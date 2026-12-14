@@ -119,3 +119,7 @@ CHART_TYPES 注册 combo/subplots；generate_chart 按显式 primary/secondary �
 ## 1.6.1 七类型组合
 
 PANEL_TYPES 增加 area/box/violin，去除组合 barh 禁令。分布 _prepare 强制原始观测，组合分布+scatter 同样禁用散点预聚合；分类位置共享，局部 RNG jitter 只影响绘图坐标。Seaborn 传指定 Axes，分布底层 alpha=.6/zorder=1，显式图例代理，单点小提琴用观测点兜底。轴级 zorder 保证双轴交换层次时散点仍在上。横向组合自动统一方向，twiny 维护分类坐标一致；UI 提示下/上数值轴。
+
+## 1.7.0 交互看板与情感分析
+
+Plotly 看板在纯函数里自动推断四类字段，以 make_subplots 重组 Express traces，生成 include_plotlyjs=inline 的本地 HTML，浏览器在 run_job 后台打开，不走 CDN。SnowNLP 逐行分析在后台计算副本，后台完成 session.commit 和质量统计，主线程只更新控件，成功后刷新预览并把情感占比 Figure 放到现有图表区；撤销恢复输入。Frozen build 收集 Plotly 静态资源与 SnowNLP 模型包。
