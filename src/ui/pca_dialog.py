@@ -62,7 +62,7 @@ class PcaDialog:
         return dict(feature_cols=features, n_components=dimensions, color_col=self.color_var.get() or None)
 
     def add_to_batch(self):
-        self.app.multi_views.add_spec('pca', self.snapshot(), 'PCA 降维分析')
+        self.app.multi_views.add_spec('pca', dict(self.snapshot(),style=self.app.current_style()), 'PCA 降维分析')
         self.note.set('已添加到多视图配置。')
 
     def generate(self):

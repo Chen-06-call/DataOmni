@@ -849,6 +849,38 @@ def run(report: Path) -> int:
         assert not mv.views and not mv.configs
         result['multi_views_v1101']={'independent':3,'grid':'2x2','same_figure_switch':True,'exports':'PNG/JPG/SVG/DOCX/MD','invalidation':True,'real_clipboard':True}
         result['checks'].append('1.10.1 / 3-view async batch / cached switch / optional 2x2 grid / exports and reports / delete and data invalidation')
+        # 1.11.0: persistent templates, authenticated session, held-out explanation and export.
+        from src.core.workflow_templates import TemplateStore,recipe,replay_pipeline
+        from src.core.user_workspace import UserWorkspace
+        from src.core.sampling import sample_data,export_split
+        from src.core.model_trainer import train_regression,explain_model
+        from src.core.data_session import DataSession
+        local=DataSession();local.load(large,'engineering fixture')
+        steps=[recipe('重复值去重',[],{}),recipe('缺失值处理',['value'],{'策略':'mean'})]
+        templates=TemplateStore(out/'engineering-user');templates.save('cleaning','常用清洗',steps)
+        replay_pipeline(local,templates.get('cleaning','常用清洗'),'常用清洗');local.undo();assert local.current.equals(large)
+        styled={'title':'冻结样式测试','width':9,'height':5,'dpi':160,'palette':'viridis'}
+        templates.save('styles','简报',styled)
+        styled_fig=generate_chart(large,'scatter','id','value',style=templates.get('styles','简报'))
+        assert styled_fig.get_size_inches()[0]==9;save_chart(styled_fig,out/'v1110-style.png');styled_fig.clear()
+        sample=sample_data(large,count=120,seed=8,stratify='group');assert len(sample)==120
+        fit=train_regression(large,'value',['id'],random_state=8)
+        assert '线性模型系数' in fit.figures
+        explanation=explain_model(fit,['id']);assert set(explanation)=={'置换重要性','部分依赖 PDP'}
+        for name,fig in explanation.items():save_chart(fig,out/f'v1110-{name}.png');fig.clear()
+        export_split(fit,out/'v1110-train.csv',out/'v1110-test.xlsx')
+        assert len(pd.read_csv(out/'v1110-train.csv'))+len(pd.read_excel(out/'v1110-test.xlsx'))==len(large)
+        workspace=UserWorkspace(out/'engineering-user');workspace.save(workspace.snapshot(local,{'style':styled}));assert workspace.load()['session'].current.equals(large)
+        workspace.discard()
+        app._loaded(sample,'engineering sample');wait_v110()
+        app.open_clean_templates();app.pipeline_window.destroy();app.open_styles();app.style_window.destroy();app.open_sampling();app.sampling_window.destroy()
+        app.open_chart_toolbox();app.chart_toolbox.destroy()
+        from src.ui.themed_files import FilePicker,ColorPicker
+        picker=FilePicker(app,'askopenfilename',initialdir=out,filetypes=[('CSV','*.csv')]);picker.filename.set('v1110-train.csv');picker.accept()
+        assert Path(picker.result).is_file()
+        color=ColorPicker(app,'#0f62fe');color.value.set('#24a148');color.accept();assert color.result[1]=='#24a148'
+        result['engineering_v1110']={'cleaning_template':True,'style_template':True,'sampling':True,'real_split_export':True,'coefficients':True,'permutation':True,'pdp':True,'authenticated_recovery':True,'toolbox':True}
+        result['checks'].append('1.11.0 / clean-style templates / replay undo / sampling / coefficients-permutation-PDP / real split CSV-XLSX / recovery / themed toolbox')
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None

@@ -91,7 +91,7 @@ class CompositeDialog:
         frame = self.app.session.current
         if frame is None: raise ValueError("请先导入数据。")
         primary, secondary = self.left.snapshot(), self.right.snapshot()
-        return dict(primary=primary, secondary=secondary, dual_y=self.dual_y.get(), mean_line=self.mean_line.get(),
+        return dict(style=self.app.current_style(),primary=primary, secondary=secondary, dual_y=self.dual_y.get(), mean_line=self.mean_line.get(),
                       title=self.app.chart_title_var.get().strip() or None, palette=self.app.chart_palette_var.get(),
                       colors=[c.strip() for c in self.app.custom_colors_var.get().split(",") if c.strip()] or None)
 

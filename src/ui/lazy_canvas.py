@@ -22,13 +22,15 @@ class LazyFigureCanvasTkAgg(FigureCanvasTkAgg):
         self.get_tk_widget().bind('<Destroy>',self._destroyed,add=True)
 
     def draw_idle(self):
-        if self._idle_draw_id:return
+        if self._idle_draw_id:
+            if not self.render_count:return
+            self._tkcanvas.after_cancel(self._idle_draw_id)
         def draw():
             try:self.draw()
             finally:self._idle_draw_id=None
         # Existing charts can receive two Configure events while table controls
         # collapse. Coalesce them over one display frame before rasterizing.
-        self._idle_draw_id=(self._tkcanvas.after(16,draw) if self.render_count
+        self._idle_draw_id=(self._tkcanvas.after(50,draw) if self.render_count
                             else self._tkcanvas.after_idle(draw))
 
     def draw(self):

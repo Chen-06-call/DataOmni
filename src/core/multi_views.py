@@ -26,10 +26,14 @@ class ViewResult:
 def render_view(frame, config):
     from src.core.chart_generator import generate_chart, perform_pca_and_plot
     kind = config['kind']; params = dict(config.get('params', {}))
+    style=params.pop('style',None)
     if kind == 'pca':
         figure, _ = perform_pca_and_plot(frame, params['feature_cols'], params.get('n_components', 2), params.get('color_col'))
     else:
         figure = generate_chart(frame, kind, **params)
+    if style:
+        from src.core.workflow_templates import apply_figure_style
+        apply_figure_style(figure,style)
     figure.dataomni_report_name = config['name']
     return ViewResult(config['name'], figure, config)
 

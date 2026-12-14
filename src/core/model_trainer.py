@@ -85,6 +85,11 @@ class ModelResult:
     feature_names: list[str] = field(default_factory=list)
     confusion: pd.DataFrame | None = None
     class_labels: list[Any] = field(default_factory=list)
+    train_data: pd.DataFrame | None = None
+    test_data: pd.DataFrame | None = None
+    split_info: dict = field(default_factory=dict)
+    explain_X: pd.DataFrame | None = None
+    explain_y: Any = None
 
 
 @dataclass
@@ -326,7 +331,10 @@ def train_regression(frame: pd.DataFrame, target: str, features: list[str],
             ai.barh(np.asarray(names)[order], importance[order], color="#24a148")
             ai.set(xlabel="重要性", title="随机森林特征重要性")
             figures["特征重要性"] = f_imp
-    return ModelResult("回归", algo_name, metrics, pred_frame, model, figures, notes, target, features)
+    result=ModelResult("回归", algo_name, metrics, pred_frame, model, figures, notes, target, features)
+    _attach_split(result,df,p_train,p_test,X_test,y_test,test_size,random_state)
+    _coefficient_chart(result)
+    return result
 
 
 def _label_key(value: Any) -> str:
@@ -446,9 +454,72 @@ def train_classification(frame: pd.DataFrame, target: str, features: list[str],
             ar.legend(loc="lower right")
     metrics = _metric_frame(metrics_items)
     confusion_frame = pd.DataFrame(cm, index=display, columns=display)
-    return ModelResult("分类", algo_name, metrics, pred_frame, model,
+    result=ModelResult("分类", algo_name, metrics, pred_frame, model,
                        {"混淆矩阵": f_cm, "ROC曲线": f_roc}, notes, target, features, confusion_frame,
                        [next(v for v in labels_raw if _label_key(v) == key) for key in unique_keys])
+    _attach_split(result,df,p_train,p_test,X_test,y_test,test_size,random_state)
+    _coefficient_chart(result)
+    return result
+
+
+def _attach_split(result,frame,train_positions,test_positions,X_test,y_test,ratio,seed):
+    result.train_data=frame.iloc[np.asarray(train_positions,dtype=int)].copy(deep=True)
+    result.test_data=frame.iloc[np.asarray(test_positions,dtype=int)].copy(deep=True)
+    result.split_info=dict(test_size=ratio,random_seed=seed,train_positions=list(map(int,train_positions)),test_positions=list(map(int,test_positions)))
+    result.explain_X=X_test.copy(deep=True);result.explain_y=np.asarray(y_test).copy()
+
+
+def _coefficient_chart(result):
+    estimator=result.model.named_steps['model']
+    if not hasattr(estimator,'coef_'):return
+    names=result.model.named_steps['preprocessor'].get_feature_names_out()
+    values=np.atleast_2d(estimator.coef_);top=np.argsort(np.max(np.abs(values),axis=0))[-20:]
+    with _figure_context():
+        fig=Figure(figsize=(8,5),layout='constrained');ax=fig.add_subplot(111)
+        for i,vector in enumerate(values):
+            positions=np.arange(len(top))+(i-(len(values)-1)/2)*.8/len(values)
+            ax.barh(positions,vector[top],height=.8/len(values),label=(str(result.class_labels[i]) if len(values)>1 else '系数'))
+        ax.set_yticks(np.arange(len(top)),np.asarray(names)[top]);ax.axvline(0,color='gray',lw=.8)
+        ax.set(xlabel='预处理后的系数（非因果效应）',title=result.algorithm+' · 线性系数')
+        ax.legend();fig.supxlabel('系数对应已标准化数值/独热编码特征；仅展示绝对值较大的前 20 项。',fontsize=8)
+    result.figures['线性模型系数']=fig
+
+
+def explain_model(result,features=None,*,permutation=True,seed=42):
+    """Post-fit explanation on held-out data; no refitting or UI objects."""
+    if result is None or isinstance(result,ModelComparisonResult) or result.task not in ('分类','回归') or result.explain_X is None:
+        raise ValueError('请先完成单模型回归或分类训练，再生成解释图。')
+    X=result.explain_X; y=result.explain_y
+    if len(X)>1000:
+        positions=np.random.RandomState(seed).choice(len(X),1000,replace=False);X=X.iloc[positions];y=np.asarray(y)[positions]
+    figures={}
+    try:
+        with _figure_context():
+            if permutation:
+                from sklearn.inspection import permutation_importance
+                scoring='accuracy' if result.task=='分类' else 'neg_root_mean_squared_error'
+                importance=permutation_importance(result.model,X,y,scoring=scoring,n_repeats=5,random_state=seed,n_jobs=1)
+                order=np.argsort(importance.importances_mean)[-20:]
+                fig=Figure(figsize=(8,5),layout='constrained');ax=fig.add_subplot(111)
+                ax.barh(np.array(result.feature_names)[order],importance.importances_mean[order],xerr=importance.importances_std[order],color='#4589ff')
+                ax.axvline(0,color='gray',lw=.8);ax.set(xlabel='打乱特征后的评分下降（越高越重要）',title='测试集置换重要性')
+                fig.supxlabel(f'留出集最多 1000 行 · 5 次重复 · 种子 {seed} · 非因果解释',fontsize=8);figures['置换重要性']=fig
+            if features:
+                if len(features)>2 or any(c not in result.feature_names for c in features):raise ValueError('PDP 请选择模型使用的 1–2 个数值特征。')
+                from sklearn.inspection import PartialDependenceDisplay
+                for c in features:
+                    if not pd.api.types.is_numeric_dtype(X[c]) or X[c].nunique()<2:raise ValueError(f'PDP 字段「{c}」需是有变化的数值列。请换一个特征。')
+                X=X.copy(deep=True)
+                for c in features:X[c]=X[c].astype(float)
+                fig=Figure(figsize=(8,4.8),layout='constrained');axes=fig.subplots(1,len(features),squeeze=False)[0]
+                target=0 if result.task=='分类' and len(result.class_labels)>2 else None
+                PartialDependenceDisplay.from_estimator(result.model,X,features,method='brute',grid_resolution=25,ax=axes,target=target)
+                fig.suptitle('部分依赖 PDP'+(f' · 类别 {result.class_labels[0]}' if target is not None else ''))
+                fig.supxlabel('各面板独立考察一个特征；其他特征按留出样本平均，不表示因果关系。',fontsize=8);figures['部分依赖 PDP']=fig
+        return figures
+    except Exception:
+        for fig in figures.values():fig.clear()
+        raise
 
 
 def train_clustering(frame: pd.DataFrame, features: list[str], k: int = 3,
@@ -687,7 +758,7 @@ def predict_new_data(bundle: dict, frame: pd.DataFrame) -> pd.DataFrame:
         raise ValueError("预测数据的字段名重复，请先调整列名。")
     missing = [c for c in bundle["features"] if c not in frame]
     if missing:
-        raise ValueError("预测数据缺少模型所需特征列：" + "、".join(missing))
+        raise ValueError("预测数据缺少模型所需特征列：" + "、".join(missing)+'。模型需要：'+'、'.join(bundle['features'])+'；请检查表头或重新选择特征。')
     if "Prediction" in frame:
         raise ValueError("新数据已存在 Prediction 列，请先重命名该列，避免覆盖原数据。")
     X = frame.loc[:, bundle["features"]].copy(deep=True)

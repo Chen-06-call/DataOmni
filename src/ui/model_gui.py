@@ -15,7 +15,8 @@ from src.ui.lazy_canvas import LazyFigureCanvasTkAgg as FigureCanvasTkAgg
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from pandas.api.types import is_bool_dtype, is_numeric_dtype
 
-import src.core.model_trainer as trainer
+from src.core.lazy_import import LazyModule
+trainer=LazyModule('src.core.model_trainer')
 
 
 class ModelPanel:
@@ -100,6 +101,9 @@ class ModelPanel:
                                          style="Model.TButton", state="disabled")
         self.profile_button.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(8, 0))
         self.profile_button.grid_remove()
+        self.analysis_button=ttk.Button(options,text='解释图 / 切分导出',style='Model.TButton',command=lambda:self.app.guard(self.open_explanation))
+        self.analysis_button.grid(row=1,column=2,sticky='ew',padx=(8,0),pady=(8,0))
+        self.seed_var=tk.StringVar(value='42')
         self.app.add_tooltip(self.profile_button, "使用已训练 K-Means 的原始特征快照，按簇求均值后逐特征 Min-Max；至少 3 个数值特征")
 
         body = ttk.Frame(panel)
@@ -261,12 +265,14 @@ class ModelPanel:
         self.k_spin.configure(state="normal" if task == "聚类" else "disabled")
         self.k_label.configure(state="normal" if task == "聚类" else "disabled")
         self.profile_button.grid() if task == "聚类" else self.profile_button.grid_remove()
+        self.analysis_button.grid_remove() if task=='聚类' or self.mode_var.get()=='多模型对比' else self.analysis_button.grid()
         self._refresh_target_values()
         self._exclude_target()
 
     def _show_mode_controls(self):
         comparison = self.mode_var.get() == "多模型对比"
         if comparison:
+            self.analysis_button.grid_remove()
             self.algorithm_combo.grid_remove()
             self.algorithm_checks.grid()
             self.note_frame.grid_remove()
@@ -279,6 +285,7 @@ class ModelPanel:
             self.save_figures_button.grid_configure(row=1)
             self.format_combo.grid_configure(row=1)
         else:
+            if self.task_var.get()!='聚类':self.analysis_button.grid()
             self.algorithm_checks.grid_remove()
             self.algorithm_combo.grid()
             self.note_frame.grid()
@@ -388,6 +395,7 @@ class ModelPanel:
                       and self.result.task in {"回归", "分类"} and not busy)
         self.save_model_button.configure(state="normal" if save_ready else "disabled")
         self.load_model_button.configure(state="disabled" if busy else "normal")
+        self.analysis_button.configure(state='normal' if save_ready else 'disabled')
 
     def _select_all(self):
         # 监督学习的目标字段不能参与自身预测；全选仅覆盖有效特征。
@@ -422,14 +430,15 @@ class ModelPanel:
         except ValueError as exc:
             raise ValueError("测试集比例和 K 值必须填写有效数字。") from exc
         snapshot = frame.copy(deep=True)
+        seed=int(self.seed_var.get())
         def work():
             if comparison:
-                return trainer.train_models(snapshot, target, features, algorithms, task, ratio)
+                return trainer.train_models(snapshot, target, features, algorithms, task, ratio,seed)
             if task == "回归":
-                return trainer.train_regression(snapshot, target, features, algorithm, ratio)
+                return trainer.train_regression(snapshot, target, features, algorithm, ratio,seed)
             if task == "分类":
-                return trainer.train_classification(snapshot, target, features, algorithm, ratio)
-            return trainer.train_clustering(snapshot, features, k)
+                return trainer.train_classification(snapshot, target, features, algorithm, ratio,seed)
+            return trainer.train_clustering(snapshot, features, k,seed)
         self._clear_result()
         self.note_var.set("正在按相同测试集逐个训练，请稍候。" if comparison else "模型训练中，结果生成后会显示在右侧。")
         self.app.run_job("多模型对比" if comparison else "智能建模", work, self._show_result,
@@ -442,6 +451,41 @@ class ModelPanel:
         self.figure_combo.configure(values=[])
         self.figure_var.set("")
         self.note_var.set("数据已更新，请重新运行模型。" if self.app.session.current is not None else "尚未导入数据")
+
+    def open_explanation(self):
+        result=self.result
+        if result is None or isinstance(result,trainer.ModelComparisonResult) or result.task not in ('回归','分类'):
+            raise ValueError('请先完成单模型回归或分类训练，再解释模型。')
+        win,p=self.app._new_engineering_window('模型解释与数据集导出',680,510);self.explain_window=win
+        ttk.Label(p,text=result.algorithm+' · 模型解释',style='Section.TLabel').grid(row=0,column=0,sticky='w')
+        ttk.Label(p,text='线性系数已自动加入图表列表。置换重要性使用留出测试集，不会重新训练。\n选择 1–2 个数值特征可生成各自的 PDP，空选时仅计算置换重要性。',style='Muted.TLabel',wraplength=self.app.px(620)).grid(row=1,column=0,sticky='w',pady=12)
+        fields=CheckFieldList(p,self.app,height=150,columns=2);fields.grid(row=2,column=0,sticky='ew')
+        numeric=[c for c in result.feature_names if pd.api.types.is_numeric_dtype(result.explain_X[c])]
+        fields.set_fields(result.feature_names,reasons={c:'PDP 仅接受数值字段' for c in result.feature_names if c not in numeric})
+        self.pdp_fields=fields
+        note=tk.StringVar(value='解释图可通过原模型图片导出、下拉切换与报告入口使用。')
+        ttk.Label(p,textvariable=note,wraplength=self.app.px(620),style='Muted.TLabel').grid(row=3,column=0,sticky='w',pady=12)
+        def go():
+            chosen=fields.selected()
+            if len(chosen)>2:raise ValueError('PDP 最多选择两个数值特征。')
+            # Worker needs model/test snapshots, never the UI-attached Figures.
+            snapshot=replace(result,figures={})
+            def finish(figures):
+                if self.result is not result:
+                    for fig in figures.values():fig.clear()
+                    return
+                self._clear_figure()
+                for name,fig in figures.items():
+                    old=result.figures.get(name)
+                    if old is not None:old.clear()
+                    result.figures[name]=fig
+                self.figure_combo.configure(values=list(result.figures));self.figure_var.set(next(iter(figures)));self._show_figure();self.sync()
+                note.set('解释图已生成，可保存或生成报告。');return note.get()
+            self.app.run_job('计算置换重要性 / PDP',lambda:trainer.explain_model(snapshot,chosen),finish)
+        self.explain_generate_button=ttk.Button(p,text='生成置换重要性 / 所选 PDP',command=lambda:self.app.guard(go),style='Primary.TButton');self.explain_generate_button.grid(row=4,column=0,sticky='w')
+        ttk.Button(p,text='导出真实训练集 / 测试集',command=lambda:self.app.guard(lambda:self.app.export_model_split(win))).grid(row=5,column=0,sticky='w',pady=10)
+        row=ttk.Frame(p);row.grid(row=6,column=0,sticky='w');ttk.Label(row,text='下次训练使用随机种子').pack(side='left');ttk.Entry(row,textvariable=self.seed_var,width=10).pack(side='left',padx=8)
+        self.app._apply_native_theme(win)
 
     def generate_cluster_profile(self):
         result = self.result

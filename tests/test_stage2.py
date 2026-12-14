@@ -38,7 +38,7 @@ class ModelTests(unittest.TestCase):
             self.assertAlmostEqual(values["MSE"], mean_squared_error(p["真实值"], p["预测值"]))
             self.assertAlmostEqual(values["RMSE"], np.sqrt(values["MSE"]))
             self.assertAlmostEqual(values["R²"], r2_score(p["真实值"], p["预测值"]))
-            self.assertEqual(len(result.figures), 3 if "森林" in name else 2)
+            self.assertEqual(len(result.figures), 3)
 
     def test_multiclass_metrics(self):
         for name in ("逻辑回归", "随机森林分类"):

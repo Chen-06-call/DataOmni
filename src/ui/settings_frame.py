@@ -19,6 +19,7 @@ class SettingsFrame(ttk.Frame):
         self.selected = tk.StringVar(value=self.previous)
         self.auto_check = tk.BooleanVar(value=app.preferences["auto_check_updates"])
         self.notify_updates = tk.BooleanVar(value=app.preferences["notify_updates"])
+        self.auto_restore=tk.BooleanVar(value=app.preferences.get('auto_restore',True))
         self.message = tk.StringVar(value="选择主题可即时预览；保存后下次启动继续使用。")
         self.update_message = tk.StringVar(value="启动时自动检查；也可以在此手动检查新版本。")
         self.checking = False
@@ -84,6 +85,9 @@ class SettingsFrame(ttk.Frame):
         ttk.Label(general, text="保存后生效；关闭弹窗仍可在设置或底部通知中查看新版。\n启动检查仅一次，手动检查始终可用。", style="Muted.TLabel",
                   wraplength=px(430)).grid(row=7, column=0, columnspan=2, sticky="w")
         general.rowconfigure(8, weight=1)
+        self.auto_restore_button=ttk.Checkbutton(general,text='自动保存会话，下次启动时提示恢复',variable=self.auto_restore)
+        self.auto_restore_button.grid(row=8,column=0,columnspan=2,sticky='nw',pady=px(8))
+        ttk.Label(general,text='仅保存在本机用户配置目录；关闭此项会删除临时恢复文件。',style='Muted.TLabel',wraplength=px(430)).grid(row=9,column=0,columnspan=2,sticky='w')
 
         about = ttk.LabelFrame(body, text="关于", padding=px(20))
         about.grid(row=0, column=1, sticky="new")
@@ -116,6 +120,7 @@ class SettingsFrame(ttk.Frame):
         self.selected.set(self.previous)
         self.auto_check.set(self.app.preferences["auto_check_updates"])
         self.notify_updates.set(self.app.preferences["notify_updates"])
+        self.auto_restore.set(self.app.preferences.get('auto_restore',True))
         self.message.set("选择主题可即时预览；未保存直接返回将恢复原主题。")
 
     def preview(self):
@@ -132,14 +137,19 @@ class SettingsFrame(ttk.Frame):
 
     def save(self):
         try:
-            save_theme(self.selected.get(), auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get())
+            save_theme(self.selected.get(), auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get())
         except Exception as exc:
             self.message.set("保存失败：" + str(exc))
             self.app.error(exc)
             return
         self.app.set_theme(self.selected.get())
         self.previous = self.selected.get()
-        self.app.preferences.update(theme=self.previous, auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get())
+        self.app.preferences.update(theme=self.previous, auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get())
+        if not self.auto_restore.get():
+            if self.app._recovery_timer is not None:self.app.root.after_cancel(self.app._recovery_timer);self.app._recovery_timer=None
+            # Existing queued writes must finish before the checkpoint is removed.
+            self.app.disable_recovery()
+        else:self.app.schedule_checkpoint()
         self.app.status_var.set("主题与更新设置已保存")
         self.app.show_workbench()
 

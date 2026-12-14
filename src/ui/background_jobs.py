@@ -115,11 +115,13 @@ class BackgroundJobs:
                     if staged is not None: self._session.__dict__.update(staged.__dict__)
                     previous_status = self.status_var.get()
                     completion = callback(payload)
+                    if self.closed:return
                     if not self.busy:
                         if isinstance(completion,str) and completion: self.status_var.set(completion)
                         elif self.status_var.get() == previous_status:
                             self.status_var.set(self._preview_status(ticket['label']+'完成'))
                 except Exception as exc:
+                    if self.closed:return
                     if ticket['on_error'] is not None: ticket['on_error'](exc)
                     self.error(exc)
                 self._sync_controls()

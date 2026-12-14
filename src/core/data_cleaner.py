@@ -7,6 +7,21 @@ import re
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
 
 
+def mask_columns(frame, columns, keep_start=0, keep_end=0):
+    """Mask string values, preserve nulls, and never modify the input."""
+    if type(keep_start) is not int or type(keep_end) is not int or min(keep_start,keep_end)<0:
+        raise ValueError('保留字符数必须是非负整数。')
+    cols=_columns(frame,columns);result=frame.copy(deep=True)
+    for col in cols:
+        def mask(value):
+            if pd.isna(value):return pd.NA
+            text=str(value)
+            if len(text)<=keep_start+keep_end:return '*'*len(text)
+            return text[:keep_start]+'*'*(len(text)-keep_start-keep_end)+(text[-keep_end:] if keep_end else '')
+        result[col]=result[col].map(mask).astype('string')
+    return result
+
+
 def bin_numeric_column(df: pd.DataFrame, column: str, bins: int = 5,
                        interval_labels: bool = True, output_column: str | None = None) -> pd.DataFrame:
     """等宽分箱；缺失保持缺失，不覆盖原列，标签为区间或从 1 开始的编号。"""

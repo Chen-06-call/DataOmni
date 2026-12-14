@@ -3,13 +3,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
-import seaborn as sns
+from src.core.lazy_import import LazyModule
+sns=LazyModule('seaborn')
 from matplotlib import font_manager, rc_context
 from matplotlib.figure import Figure
 from matplotlib.colors import to_rgba
 from pandas.api.types import is_numeric_dtype, is_bool_dtype
-from sklearn.decomposition import PCA
-from sklearn.preprocessing import StandardScaler
 from src.core.composite_charts import (aggregate_chart_data, generate_combo_chart,
                                        normalize_aggregation)
 
@@ -241,7 +240,7 @@ def generate_cluster_radar(profile, *, palette="tab10", colors=None, title=None)
         return figure
 
 
-def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
+def _generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
                    *, title: str | None = None, xlabel: str | None = None,
                    ylabel: str | None = None, palette: str = "Blues",
                    top_n: int = 15, color: str | None = None, colors=None,
@@ -350,6 +349,8 @@ def generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None,
 
 
 def perform_pca_and_plot(df, feature_cols, n_components=2, color_col=None):
+    from sklearn.decomposition import PCA
+    from sklearn.preprocessing import StandardScaler
     """标准化全量有效样本再降维；仅绘图确定性抽样，不修改会话或训练模型。"""
     if not isinstance(df, pd.DataFrame) or df.empty or not df.columns.is_unique:
         raise ValueError("请先导入非空且字段名唯一的数据。")
@@ -459,10 +460,28 @@ def generate_wordcloud(series, *, max_words=200, background_color="white", font_
     return figure
 
 
+def generate_chart(*args,style=None,**kwargs):
+    if style:
+        from src.core.workflow_templates import validate_style
+        value=validate_style(style)
+        kwargs.update(title=value['title'] or None,xlabel=value['xlabel'] or None,ylabel=value['ylabel'] or None,palette=value['palette'],color=value['color'] or None,colors=value['colors'] or None)
+    figure=_generate_chart(*args,**kwargs)
+    if style:
+        from src.core.workflow_templates import apply_figure_style
+        apply_figure_style(figure,style)
+    return figure
+
+
 def save_chart(figure: Figure, path: str | Path, dpi: int = 180) -> Path:
     path = Path(path)
     if path.suffix.lower() not in {".png", ".jpg", ".jpeg", ".svg", ".pdf"}:
         raise ValueError("图片格式支持 PNG、JPG、SVG 或 PDF。")
     # 保留当前图表主题；强制白底会让深色主题的浅色标题/刻度在导出时不可见。
-    figure.savefig(path, dpi=dpi, bbox_inches="tight", facecolor=figure.get_facecolor())
+    original=figure.get_size_inches().copy()
+    style=getattr(figure,'dataomni_style',None)
+    try:
+        if style:figure.set_size_inches(style['width'],style['height'],forward=False)
+        figure.savefig(path, dpi=dpi, bbox_inches="tight", facecolor=figure.get_facecolor())
+    finally:
+        if style:figure.set_size_inches(original,forward=False)
     return path

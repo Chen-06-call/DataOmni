@@ -1,7 +1,8 @@
 """扩展统计图；显式 Figure/坐标轴，不创建 pyplot 窗口，不修改输入数据。"""
 import numpy as np
 import pandas as pd
-import seaborn as sns
+from src.core.lazy_import import LazyModule
+sns=LazyModule('seaborn')
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 from matplotlib.colors import LinearSegmentedColormap, to_rgba

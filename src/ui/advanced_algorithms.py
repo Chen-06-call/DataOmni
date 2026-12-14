@@ -7,7 +7,8 @@ import pandas as pd
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from src.ui.lazy_canvas import LazyFigureCanvasTkAgg as FigureCanvasTkAgg
-from src.core import model_trainer
+from src.core.lazy_import import LazyModule
+model_trainer=LazyModule('src.core.model_trainer')
 from src.core.file_converter import export_data
 from src.core.chart_generator import save_chart
 from src.ui.field_selectors import CheckFieldList

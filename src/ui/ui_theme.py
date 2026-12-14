@@ -81,10 +81,10 @@ def load_preferences(path=None):
         data = {}
     return {"theme": data.get("theme") if isinstance(data.get("theme"), str) and data.get("theme") in THEMES else DEFAULT_THEME,
             **{key: data.get(key) if isinstance(data.get(key), bool) else True
-               for key in ("auto_check_updates", "notify_updates")}}
+               for key in ("auto_check_updates", "notify_updates", "auto_restore")}}
 
 
-def save_preferences(theme, *, auto_check_updates=True, notify_updates=True, path=None):
+def save_preferences(theme, *, auto_check_updates=True, notify_updates=True, auto_restore=None, path=None):
     """原子合并配置，保留未知字段；旧主题保存接口不会重置更新开关。"""
     if theme not in THEMES: raise ValueError(f"未知主题：{theme}")
     if not all(isinstance(v, bool) for v in (auto_check_updates, notify_updates)):
@@ -95,6 +95,9 @@ def save_preferences(theme, *, auto_check_updates=True, notify_updates=True, pat
         if not isinstance(data, dict): data = {}
     except (OSError, ValueError): data = {}
     data.update(theme=theme, auto_check_updates=auto_check_updates, notify_updates=notify_updates)
+    if auto_restore is not None:
+        if not isinstance(auto_restore,bool):raise ValueError('自动恢复开关必须是布尔值。')
+        data['auto_restore']=auto_restore
     target.parent.mkdir(parents=True, exist_ok=True)
     temporary = target.with_suffix(target.suffix + ".tmp")
     temporary.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -102,13 +105,14 @@ def save_preferences(theme, *, auto_check_updates=True, notify_updates=True, pat
     return target
 
 
-def save_theme(theme: str, path: str | Path | None = None, *, auto_check_updates=None, notify_updates=None) -> Path:
+def save_theme(theme: str, path: str | Path | None = None, *, auto_check_updates=None, notify_updates=None, auto_restore=None) -> Path:
     """原子保存主题设置，避免中断时留下半份配置。"""
     if theme not in THEMES:
         raise ValueError(f"未知主题：{theme}")
     preferences = load_preferences(path)
     return save_preferences(theme, auto_check_updates=preferences["auto_check_updates"] if auto_check_updates is None else auto_check_updates,
-                            notify_updates=preferences["notify_updates"] if notify_updates is None else notify_updates, path=path)
+                            notify_updates=preferences["notify_updates"] if notify_updates is None else notify_updates,
+                            auto_restore=preferences['auto_restore'] if auto_restore is None else auto_restore,path=path)
 def style_data_tables(style, colors, font, px):
     """表头分割、边框和横向留白统一使用主题 token，四主题即时同步。"""
     style.configure("Treeview", background=colors["canvas"], fieldbackground=colors["canvas"],

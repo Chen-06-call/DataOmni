@@ -6,7 +6,8 @@ from matplotlib.figure import Figure
 from matplotlib import rc_context
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.patches import Rectangle
-import seaborn as sns
+from src.core.lazy_import import LazyModule
+sns=LazyModule('seaborn')
 
 AGGREGATIONS = {"不聚合": None, "平均值": "mean", "求和": "sum", "最大值": "max",
                 "最小值": "min", "中位数": "median", "计数": "count"}

@@ -21,8 +21,11 @@ class DataSession:
     filter_origins: dict | None = None
     previous_filter_base: pd.DataFrame | None = None
     previous_filter_origins: dict | None = None
+    pipeline_steps: list[dict] = field(default_factory=list)
+    previous_pipeline_steps: list[dict] | None = None
 
     def load(self, frame: pd.DataFrame, source: str):
+        self.pipeline_steps=[];self.previous_pipeline_steps=None
         self.filter_base = self.filter_origins = None
         self.previous_filter_base = self.previous_filter_origins = None
         if not frame.columns.is_unique:
@@ -47,6 +50,10 @@ class DataSession:
         self.previous_filter_base = self.filter_base
         self.previous_filter_origins = self.filter_origins.copy() if self.filter_origins is not None else None
         self.previous_origins = self.column_origins.copy()
+        from copy import deepcopy
+        from src.core.workflow_templates import recipe
+        self.previous_pipeline_steps=deepcopy(self.pipeline_steps)
+        self.pipeline_steps.append(recipe(operation_type or description,fields,parameters))
         self.column_origins = {c: self.column_origins.get(c, c) for c in frame.columns}
         self.previous = before
         self.current = frame.copy(deep=True)
@@ -65,6 +72,8 @@ class DataSession:
         self.filter_origins = self.previous_filter_origins
         self.previous_filter_base = self.previous_filter_origins = None
         self.current, self.previous = restored, None
+        self.pipeline_steps=self.previous_pipeline_steps or []
+        self.previous_pipeline_steps=None
         self.column_origins = self.previous_origins or {c: c for c in restored.columns}
         self.previous_origins = None
         self.last_quality_comparison = compare_quality(before, restored)
@@ -146,5 +155,6 @@ class DataSession:
         if self.original is None:
             raise ValueError("请先导入数据。")
         self.commit(self.original.copy(deep=True), "恢复导入数据")
+        self.pipeline_steps=[]
         self.filter_base = self.filter_origins = None
         self.column_origins = {c: c for c in self.original.columns}

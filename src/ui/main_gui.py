@@ -67,11 +67,15 @@ from src.ui.background_jobs import BackgroundJobs
 from src.ui.preview_navigation import PreviewNavigation
 from src.ui.file_drop import FileDropTarget, validate_drop_paths
 from src.ui.table_tools import TableTools
+from src.ui.engineering_tools import EngineeringTools
 
 
-class DataOmniApp(BackgroundJobs, TableTools):
-    def __init__(self, root: tk.Tk, *, ui_scale=None):
+class DataOmniApp(BackgroundJobs, TableTools, EngineeringTools):
+    def __init__(self, root: tk.Tk, *, ui_scale=None, persistent=False):
         self.root = root
+        self.persistent=persistent
+        root._dataomni_app=self
+        self._init_engineering()
         # Tk 的物理 DPI 随 Windows 缩放变化。像素字体/边距也按同一倍率计算。
         self.ui_scale = ui_scale if ui_scale is not None else round(root.winfo_fpixels("1i") / 96, 2)
         self.ui_scale = max(1.0, min(3.0, self.ui_scale))
@@ -121,6 +125,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self.workbench_frame = WorkbenchFrame(self.root)
         self.workbench_frame.grid(row=0, column=0, sticky="nsew")
         self._build()
+        self._build_engineering()
         self.help_frame = HelpFrame(self, self.root)
         self.help_frame.grid(row=0, column=0, sticky="nsew")
         self.current_view = "workbench"
@@ -135,6 +140,8 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         if sys.platform == "win32":
             self.root.state("zoomed")
+        if self.persistent:
+            self.root.after_idle(self.start_recovery)
 
     @property
     def settings_frame(self):
@@ -301,8 +308,10 @@ class DataOmniApp(BackgroundJobs, TableTools):
                 elif isinstance(widget, (tk.Entry, tk.Spinbox)):
                     widget.configure(bg=c["surface"], fg=c["ink"], insertbackground=c["ink"],
                                      selectbackground=c["brand"], selectforeground=c["selection_fg"])
+                elif isinstance(widget,tk.Menu):
+                    widget.configure(background=c['surface'],foreground=c['ink'],activebackground=c['brand'],activeforeground=c['selection_fg'],disabledforeground=c['subtle'],relief='flat',borderwidth=1)
                 elif isinstance(widget, (tk.Button, tk.Checkbutton)):
-                    widget.configure(bg=c["surface"], fg=c["ink"], activebackground=c["surface_alt"],
+                    widget.configure(bg=widget.cget('bg') if getattr(widget,'_color_swatch',False) else c["surface"], fg=c["ink"], activebackground=widget.cget('bg') if getattr(widget,'_color_swatch',False) else c["surface_alt"],
                                      activeforeground=c["ink"], relief="flat", borderwidth=0)
                     # Matplotlib 的工具栏根据按钮背景选择黑/白图标；换肤后重新选择。
                     if isinstance(widget.master, NavigationToolbar2Tk) and getattr(widget, "_image_file", None):
@@ -626,7 +635,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
                            (self.clean_tab, "数据清洗"), (self.viz_tab, "可视化")):
             self.left_notebook.add(page, text=text)
 
-        import_page = self._scroll_page(self.import_tab)
+        self.import_page = import_page = self._scroll_page(self.import_tab)
         stack(ttk.Label(import_page, text="从数据文件开始", style="Section.TLabel"))
         stack(ttk.Label(import_page, text="支持 CSV、XLSX、XLS；可直接拖入本窗口，释放即可导入。多文件进入合并配置。",
                   style="Muted.TLabel", wraplength=px(280)), pady=(4, 14))
@@ -650,7 +659,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         stack(ttk.Label(txt_page, text="支持 UTF-8、GBK、GB18030、UTF-16 和常见分隔符；需要时可手动指定。",
                   style="Muted.TLabel", wraplength=px(280)), pady=(12, 0))
 
-        clean_page = self._scroll_page(self.clean_tab)
+        self.clean_page = clean_page = self._scroll_page(self.clean_tab)
         stack(ttk.Label(clean_page, text="选择目标字段", style="Section.TLabel"))
         stack(ttk.Label(clean_page, text="可多选；清洗操作只作用于当前数据，会保留一步撤销。",
                   style="Muted.TLabel", wraplength=px(280)), pady=(4, 8))
@@ -708,7 +717,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
         inline(self._button(feature_row, "特征交叉", self.open_cross_dialog, rule="data"), padx=(8, 0), stretch=True)
         stack(ttk.Label(clean_page, text="特征工程会生成新列，并保留一步撤销与操作日志。", style="Muted.TLabel", wraplength=px(280)), pady=(2, 0))
 
-        viz_page = self._scroll_page(self.viz_tab)
+        self.viz_page = viz_page = self._scroll_page(self.viz_tab)
         self._section(viz_page, "统计可视化")
         self.kind_var, self.x_var, self.y_var = tk.StringVar(value="直方图"), tk.StringVar(), tk.StringVar()
         self.kind_combo = FieldPicker(viz_page, self, self.kind_var)
@@ -806,8 +815,6 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self.draw_button = self._button(viz_page, "生成图表", self.draw_chart, rule="chart_draw", primary=True)
         stack(self.draw_button, pady=8)
         self.multi_views = MultiViewController(self, viz_page)
-        stack(self._button(viz_page, "保存图表图片", self.save_figure, rule="figure"))
-        stack(self._button(viz_page, "复制图表到剪贴板", self.copy_chart, rule="figure"), pady=(6, 0))
         stack(ttk.Label(viz_page, text="图表样式（修改后自动预览）", style="Section.TLabel"), pady=(14, 4))
         self.chart_title_var = tk.StringVar()
         self.chart_xlabel_var = tk.StringVar()
@@ -1204,8 +1211,11 @@ class DataOmniApp(BackgroundJobs, TableTools):
 
 
     def error(self, exc):
-        self.status_var.set("操作失败：" + str(exc))
-        messagebox.showerror("操作未完成", str(exc), parent=self.root)
+        from src.ui.friendly_errors import friendly_error,log_exception
+        log_exception(exc,self.user_directory)
+        explanation=friendly_error(exc)
+        self.status_var.set("操作失败：" + explanation)
+        messagebox.showerror("操作未完成", explanation, parent=self.root)
 
     def guard(self, action):
         if self.busy:
@@ -1311,10 +1321,12 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if hasattr(self, "model_panel"):
             self.model_panel.refresh()
         self._sync_controls()
+        self.schedule_checkpoint()
 
     def _loaded(self, frame, source, after_load=None):
         self.end_tutorial()
         def present(summary=None):
+            if self.persistent and Path(source).is_file():self.workspace.add_recent(source)
             if after_load is not None:
                 completion = after_load()
             else:
@@ -1342,6 +1354,7 @@ class DataOmniApp(BackgroundJobs, TableTools):
             self._prepared_summary = summary
             self.refresh()
             self.tabs.select(self.preview_tab)
+            if self.persistent:self.workspace.add_recent(path,sheet_name)
             return self._preview_status("导入数据完成")
         self.run_job("导入数据 · Loading", work, finish)
 
@@ -1795,11 +1808,11 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if kind == "wordcloud":
             try: maximum = int(self.max_words_var.get())
             except ValueError as exc: raise ValueError("最大词数应为整数。") from exc
-            return dict(x=self.text_var.get(), max_words=maximum, background_color=self.word_background_var.get(),
+            return dict(style=self.current_style(),x=self.text_var.get(), max_words=maximum, background_color=self.word_background_var.get(),
                         title=self.chart_title_var.get().strip() or None, palette=self.chart_palette_var.get(),
                         color=self.color_var.get().strip() or None,
                         colors=[v.strip() for v in self.custom_colors_var.get().split(",") if v.strip()] or None)
-        return dict(x=self.x_var.get(), y=(self.y_var.get() or None) if kind in Y_KINDS else None,
+        return dict(style=self.current_style(),x=self.x_var.get(), y=(self.y_var.get() or None) if kind in Y_KINDS else None,
                     title=self.chart_title_var.get().strip() or None,
                     xlabel=self.chart_xlabel_var.get().strip() or None, ylabel=self.chart_ylabel_var.get().strip() or None,
                     palette=self.chart_palette_var.get(), color=self.color_var.get().strip() or None,
@@ -1849,6 +1862,9 @@ class DataOmniApp(BackgroundJobs, TableTools):
         self._discard_chart()
         self.chart_empty.grid_remove()
         self.figure = figure
+        if not getattr(figure,'dataomni_cached_view',False) and (self.style_name_var.get() or getattr(self,'_style_custom',False)):
+            from src.core.workflow_templates import apply_figure_style
+            apply_figure_style(figure,self.current_style())
         self.text_analysis = getattr(figure, "dataomni_text_analysis", None)
         if self.text_analysis is not None:
             self._fill_tree(self.frequency_tree, self.text_analysis.table().head(100))
@@ -1979,7 +1995,9 @@ class DataOmniApp(BackgroundJobs, TableTools):
         if self.busy and not force and not messagebox.askyesno("仍在处理", "当前操作尚未完成，确定退出？未保存的结果将丢失。", parent=self.root):
             return
         if self._active_job is not None: self.cancel_task()
+        if not force and self.close_with_recovery():return
         self.closed = True
+        self.dispose_engineering()
         for name in ("filter_window",):
             win = getattr(self, name, None)
             if win is not None and win.winfo_exists(): win.destroy()
@@ -2303,7 +2321,10 @@ def main():
         return run(Path(sys.argv[2]))
     enable_windows_dpi()
     root = tk.Tk()
-    app = DataOmniApp(root)
+    from src.ui.themed_dialogs import install
+    install()
+    app = DataOmniApp(root,persistent=True)
+    root.report_callback_exception=lambda kind,exc,tb:app.error(exc.with_traceback(tb))
     app.start_update_check()
     root.mainloop()
 
