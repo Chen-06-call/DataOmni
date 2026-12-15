@@ -16,6 +16,8 @@ class EngineeringTools:
         self.user_directory=preference_path().parent
         self.template_store=TemplateStore(self.user_directory);self.workspace=UserWorkspace(self.user_directory)
         self.style_name_var=tk.StringVar();self.chart_width_var=tk.StringVar(value='8');self.chart_height_var=tk.StringVar(value='4.8')
+        self.report_template='标准版';self.report_sections={'overview','cleaning','charts','model','advanced','business','sentiment'}
+        self.report_content_selection=None
         self._recovery_pending=False;self._recovery_timer=None;self._checkpoint_sequence=0
         self._checkpoint_queue=None;self._checkpoint_thread=None;self._closing_after_save=False
         self._checkpoint_retiring=False
@@ -220,8 +222,88 @@ class EngineeringTools:
         command('删除当前缓存视图',self.multi_views.delete,self.multi_views.active is not None)
         command('清空全部缓存视图',self.multi_views.clear,bool(self.multi_views.views))
         command('网页交互看板（HTML）',self.generate_dashboard,self.session.current is not None)
+        command('报告章节与模板预览',self.open_report_config,self.session.current is not None)
         command('工具箱说明',lambda:messagebox.showinfo('图表工具箱','普通图、组合图、多视图、综合拼图、PCA 与词云共用以上操作。\n智能建模解释图可在模型图表下拉中选择并保存/加入报告。\n网页看板为独立 HTML，使用浏览器中的 Plotly 工具栏下载图片。',parent=self.root))
         ttk.Label(panel,text='覆盖普通图、组合图、多视图、拼图、PCA 与词云。\nHTML 看板由浏览器展示，使用 Plotly 工具栏导出。',style='Muted.TLabel',wraplength=self.px(610)).grid(row=8,column=0,columnspan=2,sticky='w',pady=14)
+        self._apply_native_theme(win)
+
+    def open_report_config(self, export_after=False):
+        """在导出前预览章节结构并保存本次报告配置。"""
+        if self.session.current is None:
+            messagebox.showinfo('生成分析报告','请先导入数据，再选择报告章节和模板。',parent=self.root)
+            return
+        win, panel = self._new_engineering_window('报告配置与排版预览', 760, 700)
+        self.report_config_window = win
+        panel.columnconfigure(0, weight=1); panel.rowconfigure(4, weight=1)
+        ttk.Label(panel, text='报告章节与模板', style='Section.TLabel').grid(row=0, column=0, sticky='w')
+        ttk.Label(panel, text='勾选内容会写入 Word / Markdown。模板只影响排版层级，不改变分析数据。', style='Muted.TLabel', wraplength=self.px(660)).grid(row=1, column=0, sticky='w', pady=8)
+        template = tk.StringVar(value=getattr(self, 'report_template', '标准版'))
+        row = ttk.Frame(panel); row.grid(row=2, column=0, sticky='ew', pady=6); row.columnconfigure(1, weight=1)
+        ttk.Label(row, text='报告模板').grid(row=0, column=0, sticky='w')
+        ttk.Combobox(row, textvariable=template, values=['标准版', '精简版', '详细版'], state='readonly', width=18).grid(row=0, column=1, sticky='w', padx=8)
+        flags = [('overview','数据概览'), ('cleaning','清洗记录'), ('charts','可视化图表'), ('model','智能建模评估'), ('advanced','高级算法结果'), ('business','业务分析结果'), ('sentiment','情感分析')]
+        vars_ = {key: tk.BooleanVar(value=key in getattr(self, 'report_sections', set(flags_key for flags_key,_ in flags))) for key,_ in flags}
+        checks = ttk.Frame(panel); checks.grid(row=3, column=0, sticky='new'); checks.columnconfigure(1, weight=1)
+        for i, (key, label) in enumerate(flags):
+            ttk.Checkbutton(checks, text=label, variable=vars_[key]).grid(row=i//2, column=i%2, sticky='w', padx=8, pady=5)
+        # 逐项勾选报告内容。使用 exporter 识别的稳定 ID，让图、日志、模型指标可独立取舍。
+        content_frame = ttk.LabelFrame(panel, text='内容选择', padding=6)
+        content_frame.grid(row=4, column=0, sticky='nsew', pady=(6, 2)); content_frame.columnconfigure(0, weight=1); content_frame.rowconfigure(0, weight=1)
+        list_canvas = tk.Canvas(content_frame, height=self.px(190), highlightthickness=0)
+        list_scroll = ttk.Scrollbar(content_frame, orient='vertical', command=list_canvas.yview)
+        list_canvas.configure(yscrollcommand=list_scroll.set)
+        list_canvas.grid(row=0, column=0, sticky='nsew'); list_scroll.grid(row=0, column=1, sticky='ns')
+        content_inner = ttk.Frame(list_canvas); content_window = list_canvas.create_window((0, 0), window=content_inner, anchor='nw')
+        content_inner.bind('<Configure>', lambda _e: list_canvas.configure(scrollregion=list_canvas.bbox('all')))
+        list_canvas.bind('<Configure>', lambda e: list_canvas.itemconfigure(content_window, width=e.width))
+        content_vars = {}
+        previous = self.report_content_selection
+        content_items = []
+        logs = list(self.session.operation_records)
+        content_items.extend((f'cleaning:{i}', f'清洗记录：{record.get("操作类型", "清洗操作") if isinstance(record, dict) else record}') for i, record in enumerate(logs))
+        business_items, advanced_items, report_figures = self._report_snapshot(copy_figures=False)
+        for i, item in enumerate(business_items):
+            title = item.get('title', '业务分析')
+            parts=[('summary','摘要'),('table','汇总表')]
+            if item.get('detail') is not None:parts.append(('detail','明细'))
+            content_items.extend((f'business:{i}:{part}', f'{title}：{label}') for part, label in parts)
+        for i, item in enumerate(advanced_items):
+            title = item.get('title', '高级算法结果')
+            content_items.extend((f'advanced:{i}:{part}', f'{title}：{label}') for part, label in [('summary','摘要'),('table','结果表')])
+        if self.model_panel.result is not None:
+            content_items.extend((f'model:{key}', label) for key,label in [('details','模型信息'),('metrics','评估指标'),('confusion','混淆矩阵'),('notes','模型说明')])
+        content_items.extend((key, f'图表：{name}') for name, _fig, key, _section in report_figures)
+        if 'Sentiment_Label' in self.session.current.columns:
+            content_items.extend([('sentiment:summary','情感分析摘要'),('sentiment:table','情感分析统计表')])
+        for i, (key, label) in enumerate(content_items):
+            var = tk.BooleanVar(value=(key in previous) if previous is not None else True); content_vars[key] = var
+            ttk.Checkbutton(content_inner, text=label, variable=var).grid(row=i//2, column=i%2, sticky='w', padx=6, pady=2)
+        if not content_items:
+            ttk.Label(content_inner, text='当前没有可单独勾选的分析内容。').grid(row=0, column=0, sticky='w')
+        preview = tk.Text(panel, height=7, wrap='word', state='disabled', relief='flat')
+        preview.grid(row=5, column=0, sticky='nsew', pady=8); panel.rowconfigure(5, weight=1)
+        def redraw(*_):
+            chosen = [label for (key,label) in flags if vars_[key].get()]
+            text = f'模板：{template.get()}\n\n章节顺序\n' + '\n'.join(f'{i+1}. {label}' for i,label in enumerate(chosen))
+            text += '\n\n已选内容\n' + '\n'.join(label for key,label in content_items if content_vars[key].get())
+            text += '\n\n表格展示上限：' + str({'精简版':20,'标准版':100,'详细版':1000}[template.get()]) + ' 行；完整数据可单独导出。'
+            preview.configure(state='normal'); preview.delete('1.0','end'); preview.insert('1.0', text); preview.configure(state='disabled')
+        for value in vars_.values(): value.trace_add('write', redraw)
+        for value in content_vars.values(): value.trace_add('write', redraw)
+        template.trace_add('write', redraw); redraw()
+        self.report_section_vars=vars_;self.report_content_vars=content_vars
+        self.report_template_var=template;self.report_preview=preview
+        def save():
+            self.report_template = template.get(); self.report_sections = {key for key,var in vars_.items() if var.get()}
+            self.report_content_selection = {key for key,var in content_vars.items() if var.get()}
+            win.destroy()
+            self.status_var.set(f'报告配置已保存：{self.report_template}，包含 {len(self.report_sections)} 个章节。')
+            if export_after:
+                self.start_report_export()
+        actions=ttk.Frame(panel); actions.grid(row=6,column=0,sticky='e')
+        ttk.Button(actions,text='取消',command=win.destroy).pack(side='left',padx=8)
+        self.report_apply_button=ttk.Button(actions,text='应用并导出' if export_after else '应用配置',style='Primary.TButton',command=lambda:self.guard(save))
+        self.report_apply_button.pack(side='left')
         self._apply_native_theme(win)
 
     def apply_style_to_active(self):
@@ -251,7 +333,8 @@ class EngineeringTools:
         except ValueError:
             from src.core.workflow_templates import STYLE_DEFAULTS
             style=deepcopy(STYLE_DEFAULTS)
-        return dict(values=values,style=style,multi_configs=deepcopy(self.multi_views.configs),
+        return dict(values=values,style=style,report_template=self.report_template,report_sections=sorted(self.report_sections),
+                    report_content_selection=sorted(self.report_content_selection) if self.report_content_selection is not None else None,multi_configs=deepcopy(self.multi_views.configs),
                     model=dict(task=self.model_panel.task_var.get(),algorithm=self.model_panel.algorithm_var.get(),target=self.model_panel.target_var.get(),features=self.model_panel.features.selected()))
 
     def start_recovery(self):
@@ -274,6 +357,9 @@ class EngineeringTools:
                     if name=='kind_var' and value not in CHART_TYPES:continue
                     if hasattr(self,name):getattr(self,name).set(value)
                 self.multi_views.configs=config.get('multi_configs',[]);self.multi_views.source=self.session.current;self.multi_views.serial=len(self.multi_views.configs);self.multi_views._refresh_configs()
+                self.report_template=config.get('report_template','标准版');self.report_sections=set(config.get('report_sections',self.report_sections))
+                selection=config.get('report_content_selection')
+                self.report_content_selection=set(selection) if selection is not None else None
                 model=config.get('model',{});self.model_panel.task_var.set(model.get('task','分类'));self.model_panel.algorithm_var.set(model.get('algorithm','逻辑回归'));self.model_panel.target_var.set(model.get('target',''))
                 self.model_panel.features.clear()
                 for i,c in enumerate(self.model_panel.features.names):

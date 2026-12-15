@@ -175,7 +175,7 @@ class BatchUiTests(unittest.TestCase):
         for ext in ('docx','md'):
             path=self.folder/f'report.{ext}'
             with patch('src.ui.main_gui.filedialog.asksaveasfilename',return_value=str(path)),patch('src.ui.main_gui.messagebox.showinfo'):
-                self.app.export_report();self.wait()
+                self.app.export_report();self.app.report_apply_button.invoke();self.wait()
             if ext=='docx':self.assertEqual(len(Document(path).inline_shapes),2)
             else:
                 text=path.read_text(encoding='utf-8');self.assertIn('综合拼图',text);self.assertIn(self.mv.views[0].name,text)

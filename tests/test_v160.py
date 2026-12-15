@@ -101,6 +101,6 @@ class CompositeUITests(unittest.TestCase):
         for ext in ('docx','md'):
             path=Path(self.temp.name)/f'report.{ext}'
             with patch('src.ui.main_gui.filedialog.asksaveasfilename',return_value=str(path)),patch('src.ui.main_gui.messagebox.showinfo'):
-                self.app.export_report();self.wait()
+                self.app.export_report();self.app.report_apply_button.invoke();self.wait()
             self.assertTrue(path.exists())
 if __name__=='__main__':unittest.main()

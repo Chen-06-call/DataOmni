@@ -49,6 +49,12 @@ class ReportGuiTests(unittest.TestCase):
     def load(self):
         self.app._loaded(read_file(EXAMPLES_DIR / "iris.csv"), "iris.csv")
 
+    def configure_and_export(self):
+        self.app.report_button.invoke()
+        self.root.update()
+        self.assertTrue(self.app.report_config_window.winfo_exists())
+        self.app.report_apply_button.invoke()
+
     def test_no_data_info_and_no_file_dialog(self):
         with patch("src.ui.main_gui.messagebox.showinfo") as info, patch("src.ui.main_gui.filedialog.asksaveasfilename") as dialog:
             self.app.report_button.invoke()
@@ -61,7 +67,7 @@ class ReportGuiTests(unittest.TestCase):
         self.load()
         frame = self.app.session.current
         with patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value="") as dialog:
-            self.app.report_button.invoke()
+            self.configure_and_export()
         self.assertIs(self.app.session.current, frame)
         self.assertFalse(self.app.busy)
         self.assertRegex(dialog.call_args.kwargs["initialfile"], r"DataOmni_Analysis_Report_\d{8}\.docx")
@@ -81,7 +87,7 @@ class ReportGuiTests(unittest.TestCase):
             output = self.folder / ("report."+ext)
             with patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(output)), \
                  patch("src.ui.main_gui.messagebox.showinfo") as info:
-                self.app.report_button.invoke()
+                self.configure_and_export()
                 self.assertTrue(self.app.busy)
                 self.assertTrue(self.app.report_button.instate(["disabled"]))
                 self.wait_job()
@@ -105,7 +111,7 @@ class ReportGuiTests(unittest.TestCase):
         with patch("src.ui.main_gui.filedialog.asksaveasfilename", return_value=str(self.folder / "fail.docx")), \
              patch("src.ui.main_gui.ReportExporter.export", side_effect=PermissionError("文件被占用")), \
              patch("src.ui.main_gui.messagebox.showerror") as error:
-            self.app.report_button.invoke()
+            self.configure_and_export()
             self.wait_job()
             error.assert_called_once()
         self.assertIs(self.app.session.current, frame)

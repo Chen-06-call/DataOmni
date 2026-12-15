@@ -343,6 +343,7 @@ class DataOmniApp(BackgroundJobs, TableTools, EngineeringTools):
             self.model_panel.apply_theme()
         if hasattr(self, "advanced_panel"):
             self._apply_native_theme(self.advanced_tab)
+            self.advanced_panel.apply_theme()
         if hasattr(self, "help_frame"):
             self.help_frame.apply_theme()
         if hasattr(self, "viz_features"): self.viz_features.apply_theme()
@@ -1935,45 +1936,80 @@ class DataOmniApp(BackgroundJobs, TableTools, EngineeringTools):
             self.status_var.set("请先导入数据")
             messagebox.showinfo("生成分析报告", "请先导入数据", parent=self.root)
             return
-        path = filedialog.asksaveasfilename(
-            parent=self.root, title="生成分析报告", defaultextension=".docx",
-            initialfile=f"DataOmni_Analysis_Report_{datetime.now():%Y%m%d}.docx",
-            filetypes=[("Word 报告", "*.docx"), ("Markdown 报告", "*.md")])
+        self.open_report_config(export_after=True)
+
+    def _report_snapshot(self, *, copy_figures=True):
+        """复制本次报告可选内容，避免导出线程接触 Tk/活动画布。"""
+        business_results = self.advanced_panel.report_items() if hasattr(self, "advanced_panel") else []
+        advanced_results = self.advanced_panel.report_advanced_items() if hasattr(self, "advanced_panel") else []
+        figures = []
+        snapshot = deepcopy if copy_figures else lambda figure: figure
+        if self.figure is not None:
+            name = (getattr(self.figure, "dataomni_report_name", None)
+                    or self.chart_title_var.get().strip() or self.kind_var.get())
+            figures.append((name, snapshot(self.figure), "chart:current", "charts"))
+        for index, view in enumerate(self.multi_views.views):
+            if view.report and view.figure is not self.figure:
+                figures.append((view.name, snapshot(view.figure), f"chart:view:{index}", "charts"))
+        if self.missing_panel.figure is not None:
+            figures.append(("缺失值诊断矩阵", snapshot(self.missing_panel.figure), "chart:missing", "charts"))
+        result = self.model_panel.result
+        if result is not None:
+            for index, (name, figure) in enumerate(result.figures.items()):
+                figures.append((f"{result.algorithm}：{name}", snapshot(figure), f"model:figure:{index}", "model"))
+        for index, item in enumerate(business_results):
+            if item.get("figure") is not None:
+                figures.append((item["title"], snapshot(item["figure"]), f"business:{index}:figure", "business"))
+        for index, item in enumerate(advanced_results):
+            if item.get("figure") is not None:
+                figures.append((item["title"], snapshot(item["figure"]), f"advanced:{index}:figure", "advanced"))
+        return business_results, advanced_results, figures
+
+    def _export_report_to_path(self, path, sections, content_selection, template,
+                               business_results, advanced_results, figures):
         if not path:
             return
         if Path(path).suffix.lower() not in (".docx", ".md"):
             raise ValueError("报告仅支持 .docx 或 .md，请在保存对话框中选择对应格式。")
-        # 在主线程取得会话/指标及 Figure 快照；后台线程只接触 Agg 画布和文件。
-        # 不扫描工作区旧图，以免把其他会话、截图或过期模型混入本次分析。
-        exporter = ReportExporter(self.session, model_result=self.model_panel.result)
-        figures = []
-        if self.figure is not None:
-            figures.append((getattr(self.figure, "dataomni_report_name", None) or self.chart_title_var.get().strip() or self.kind_var.get(), deepcopy(self.figure)))
-        for view in self.multi_views.views:
-            if view.report and view.figure is not self.figure:
-                figures.append((view.name, deepcopy(view.figure)))
-        if self.missing_panel.figure is not None:
-            figures.append(("缺失值诊断矩阵", deepcopy(self.missing_panel.figure)))
-        if self.model_panel.result is not None:
-            figures.extend((f"{self.model_panel.result.algorithm}：{name}", deepcopy(figure))
-                           for name, figure in self.model_panel.result.figures.items())
-        for _name, figure in figures:
+        exporter = ReportExporter(self.session, model_result=self.model_panel.result,
+                                  sections=sections, template=template,
+                                  business_results=business_results,
+                                  advanced_results=advanced_results,
+                                  content_selection=content_selection)
+        for _name, figure, _key, _section in figures:
             FigureCanvasAgg(figure)
         def work():
             try:
                 with tempfile.TemporaryDirectory(prefix="DataOmni-report-") as folder:
-                    for index, (name, figure) in enumerate(figures):
+                    for index, (name, figure, key, section) in enumerate(figures):
                         image = Path(folder) / f"chart_{index:02d}.png"
                         save_chart(figure, image, dpi=180)
-                        exporter.add_chart(ReportChart(name, image))
+                        exporter.add_chart(ReportChart(name, image, key, section))
                     return exporter.export(path)
             finally:
-                for _name, figure in figures:
+                for _name, figure, _key, _section in figures:
                     figure.clear()
         def success(output):
             extra = "\n分享 Markdown 时，请同时携带同级图片资源目录。" if output.suffix.lower() == ".md" else ""
             messagebox.showinfo("报告已生成", f"报告已保存至：\n{output}{extra}", parent=self.root)
         self.run_job("生成分析报告", work, success)
+
+    def start_report_export(self):
+        """按已选章节与内容导出报告，图片与分析表均在启动线程前快照。"""
+        if self.session.current is None:
+            messagebox.showinfo("生成分析报告", "请先导入数据，再生成报告。", parent=self.root)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root, title="保存数据分析报告",
+            initialfile=f"DataOmni_Analysis_Report_{datetime.now():%Y%m%d}.docx",
+            defaultextension=".docx",
+            filetypes=[("Word 文档", "*.docx"), ("Markdown", "*.md")])
+        if not path:
+            return
+        business, advanced, figures = self._report_snapshot()
+        self._export_report_to_path(path, set(self.report_sections),
+                                    set(self.report_content_selection) if self.report_content_selection is not None else None, self.report_template,
+                                    business, advanced, figures)
 
     def export_clean_log(self):
         path = filedialog.asksaveasfilename(parent=self.root, title="导出清洗操作日志", defaultextension=".csv",

@@ -98,7 +98,7 @@ class PcaUiTests(unittest.TestCase):
         for ext in ('docx','md'):
             path=self.folder/f'report.{ext}'
             with patch('src.ui.main_gui.filedialog.asksaveasfilename',return_value=str(path)),patch('src.ui.main_gui.messagebox.showinfo'):
-                self.app.export_report();self.wait()
+                self.app.export_report();self.app.report_apply_button.invoke();self.wait()
             if ext=='docx':self.assertEqual(len(Document(path).inline_shapes),1);self.assertIn('PCA 2D','\n'.join(p.text for p in Document(path).paragraphs))
             else:self.assertIn('PCA 2D',path.read_text(encoding='utf-8'))
     def test_close_while_running_and_reopen(self):

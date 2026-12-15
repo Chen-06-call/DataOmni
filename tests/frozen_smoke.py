@@ -881,6 +881,42 @@ def run(report: Path) -> int:
         color=ColorPicker(app,'#0f62fe');color.value.set('#24a148');color.accept();assert color.result[1]=='#24a148'
         result['engineering_v1110']={'cleaning_template':True,'style_template':True,'sampling':True,'real_split_export':True,'coefficients':True,'permutation':True,'pdp':True,'authenticated_recovery':True,'toolbox':True}
         result['checks'].append('1.11.0 / clean-style templates / replay undo / sampling / coefficients-permutation-PDP / real split CSV-XLSX / recovery / themed toolbox')
+        # 1.12.0: execute the new business UI in the isolated frozen runtime.
+        from src.core.business_analysis import calculate_rfm, resample_time_series
+        transactions = pd.DataFrame({'客户':['甲','甲','乙','乙','丙','丁'],
+                                     '日期':['2026-01-01','2026-01-20','2026-01-03','2026-02-01','bad','2026-03-01'],
+                                     '金额':[100.,250.,200.,300.,500.,90.]})
+        app._loaded(transactions,'business transactions');wait_v110()
+        business=app.advanced_panel
+        business.rfm_customer_var.set('客户');business.rfm_date_var.set('日期');business.rfm_amount_var.set('金额')
+        business.rfm_button.invoke();wait_v110()
+        assert len(business.rfm_result.detail)==3 and business.rfm_result.invalid_dates==1
+        assert business.rfm_result.detail['F'].sum()==5
+        rf=calculate_rfm(transactions,'客户','日期')
+        assert not rf.used_amount and 'M' not in rf.detail;rf.figure.clear()
+        business.ts_date_var.set('日期');business.ts_value_var.set('金额');business.ts_ma_var.set('2')
+        business.ts_button.invoke();wait_v110()
+        assert business.ts_result.table['数值'].sum()==940.
+        app.tabs.select(app.advanced_tab);business.pages.select(business.rfm_tab);root.update()
+        app.open_report_config()
+        assert 'RFM' in app.report_preview.get('1.0','end')
+        app.report_template_var.set('精简版');app.report_apply_button.invoke()
+        items=business.report_items();charts=[]
+        for index,item in enumerate(items):
+            png=out/f'v1120-business-{index}.png';save_chart(item['figure'],png)
+            charts.append(ReportChart(item['title'],png,f'business:{index}:figure','business'))
+        exporter=ReportExporter(app.session,sections={'overview','business'},template='精简版',business_results=items,chart_paths=charts)
+        word=exporter.export(out/'v1120-business.docx');md=exporter.export(out/'v1120-business.md')
+        assert len(Document(word).inline_shapes)==2
+        assert 'RFM' in md.read_text(encoding='utf-8') and '时间序列' in md.read_text(encoding='utf-8')
+        export_data(business.rfm_result.detail,out/'v1120-customers.xlsx')
+        export_data(business.ts_result.table,out/'v1120-trend.csv')
+        for theme in THEMES:
+            app.set_theme(theme);root.update()
+        app.set_theme('ibm_light')
+        result['business_v1120']={'rfm_customers':3,'invalid_dates':1,'no_amount_rf':True,'trend_total':940.,
+                                'report_embedded_images':2,'report_templates':True,'four_themes':True}
+        result['checks'].append('1.12.0 / async RFM + RF / time-series resampling / invalid-date skip / CSV-XLSX / configurable DOCX-MD with business images / four themes')
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
