@@ -53,6 +53,10 @@ def modal(app,title,message,kind='showinfo',parent=None):
     value=[None];ttk.Label(panel,text=title,style='Section.TLabel').grid(row=0,column=0,sticky='w')
     ttk.Label(panel,text=str(message),wraplength=app.px(520),justify='left').grid(row=1,column=0,sticky='ew',pady=app.px(16))
     buttons=ttk.Frame(panel);buttons.grid(row=2,column=0,sticky='e')
+    if kind=='showerror':
+        def copy_details():
+            win.clipboard_clear();win.clipboard_append(str(message)+'\n'+getattr(app,'last_error_details',''))
+        ttk.Button(buttons,text='复制详情',command=copy_details).pack(side='left',padx=6)
     def finish(result):value[0]=result;win.destroy()
     if kind.startswith('ask'):
         ttk.Button(buttons,text='取消' if kind=='askokcancel' else '否',command=lambda:finish(False)).pack(side='left',padx=6)

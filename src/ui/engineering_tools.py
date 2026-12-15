@@ -50,7 +50,7 @@ class EngineeringTools:
 
     def current_style(self):
         return validate_style(dict(title=self.chart_title_var.get(),xlabel=self.chart_xlabel_var.get(),ylabel=self.chart_ylabel_var.get(),
-            palette=self.chart_palette_var.get(),color=self.color_var.get(),colors=[c.strip() for c in self.custom_colors_var.get().split(',') if c.strip()],
+            palette=self.current_palette(),color=self.color_var.get(),colors=self.current_chart_colors() or [],
             width=self.chart_width_var.get(),height=self.chart_height_var.get(),dpi=self.chart_dpi_var.get()))
 
     def apply_selected_style(self):

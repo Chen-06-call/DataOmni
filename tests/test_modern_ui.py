@@ -48,12 +48,12 @@ class ModernUiTests(unittest.TestCase):
             self.root.state("normal")
             self.root.geometry(geometry)
             self.root.update()
-            self.assertEqual(self.app.left_outer.winfo_width(), 344)
+            self.assertEqual(self.app.left_outer.winfo_width(), self.app.px(320))
             self.assertTrue(all(child.winfo_manager()=="grid" for child in self.root.winfo_children()))
             for widget in (self.app.left_notebook, self.app.tabs, self.app.data_tree):
                 self.assert_within(widget)
-            widths.append(self.app.data_tree.winfo_width())
-        self.assertGreater(widths[-1]-widths[0], 800)
+            widths.append(self.app.data_tree.winfo_width()+self.app.shell_navigation.winfo_width())
+        self.assertGreater(widths[-1]-widths[0], 800)  # account for responsive object rail as well as canvas
 
     def test_empty_state_and_content_column_stretch(self):
         self.assertTrue(self.app.data_tree.empty_state.winfo_ismapped())
@@ -109,7 +109,7 @@ class ModernUiTests(unittest.TestCase):
             self.root.update()
             font = tkfont.nametofont("TkDefaultFont", root=self.root)
             self.assertEqual(int(font.cget("size")), -self.app.px(14))
-            self.assertEqual(self.app.left_outer.winfo_width(), self.app.px(344))
+            self.assertEqual(self.app.left_outer.winfo_width(), self.app.px(320))
             panel = self.app.model_panel
             for name in ("task_combo", "algorithm_combo", "target_combo", "features", "start_button",
                          "export_metric_button", "export_prediction_button", "save_figures_button",
@@ -139,8 +139,8 @@ class ModernUiTests(unittest.TestCase):
             canvas = self.app.canvas.get_tk_widget()
             self.assert_within(canvas)
             self.assertGreaterEqual(canvas.winfo_width(), self.app.chart_tab.winfo_width()-8)
-            sizes.append(canvas.winfo_width())
-        self.assertGreater(sizes[-1]-sizes[0], 800)
+            sizes.append(canvas.winfo_width()+self.app.shell_navigation.winfo_width())
+        self.assertGreater(sizes[-1]-sizes[0], 800)  # canvas plus object rail receives the full width increase
 
     def test_multi_resolution_icon_and_build_resources(self):
         with Image.open(ROOT / "assets" / "DataOmni.ico") as image:

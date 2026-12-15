@@ -33,6 +33,15 @@ class CheckFieldList(ttk.Frame):
         self.canvas.configure(bg=self.app.colors["canvas"])
 
     def set_fields(self, names, *, selected=(), reasons=None):
+        names = list(names)
+        # Busy/status refreshes must not destroy and rebuild unchanged field widgets.
+        # Reusing them also preserves local scrolling and keyboard focus.
+        if names == self.names and len(self.buttons) == len(names):
+            for name, var in zip(names, self.variables):
+                value = name in selected and name not in (reasons or {})
+                if var.get() != value: var.set(value)
+            self.set_reasons(reasons or {})
+            return
         for tip in self.tips: tip.hide()
         self.tips = []
         for child in self.content.winfo_children(): child.destroy()
@@ -45,7 +54,9 @@ class CheckFieldList(ttk.Frame):
             button.grid(row=i//self.columns, column=i%self.columns, sticky="ew")
             button.bind("<MouseWheel>", self._wheel)
             self.variables.append(var); self.buttons.append(button)
-            self.tips.append(Tooltip(button, self.reasons.get(name, f"勾选特征：{name}"), lambda: self.app.colors))
+            tip=Tooltip(button, self.reasons.get(name, f"勾选特征：{name}"), lambda: self.app.colors)
+            button._dataomni_tip=tip
+            self.tips.append(tip)
         self.set_reasons(self.reasons)
 
     def set_reasons(self, reasons):

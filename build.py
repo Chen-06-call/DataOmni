@@ -66,7 +66,9 @@ def smoke_exe(exe, output):
     env["PATH"] = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32")
     env["APPDATA"] = str(output / "appdata")
     env["MPLCONFIGDIR"] = str(output / "matplotlib")
-    run([exe, "--self-test", report], env=env, cwd=output, timeout=240)
+    # The full frozen suite now also exercises 18 workspace/theme combinations.
+    # Bound the complete export/model/UI acceptance run independently of startup.
+    run([exe, "--self-test", report], env=env, cwd=output, timeout=600)
     result = json.loads(report.read_text(encoding="utf-8"))
     if result.get("status") != "ok" or result.get("version") != __version__ or not result.get("frozen"):
         raise RuntimeError(f"冻结程序自检失败：{result}")

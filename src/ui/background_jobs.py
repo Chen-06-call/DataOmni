@@ -43,7 +43,9 @@ class BackgroundJobs:
         self.busy = True
         self.status_var.set(label + '，请稍候…')
         self._sync_controls()
-        self.spinner.grid(); self.spinner.start(12)
+        # A gentle animation leaves Tk's event queue available for input/heartbeats.
+        self.spinner.grid(); self.spinner.start(70)
+        if hasattr(self,'show_task_loading'):self.show_task_loading(True,label)
         self.cancel_task_button.grid(); self.cancel_task_button.configure(state='normal')
         self._tick_job()
 
@@ -66,7 +68,11 @@ class BackgroundJobs:
                 if hasattr(self._job_local,'session'): del self._job_local.session
                 if hasattr(self._job_local,'ticket'): del self._job_local.ticket
         thread = threading.Thread(target=worker,daemon=True,name=f'DataOmni-job-{ticket["id"]}')
-        ticket['thread'] = thread; thread.start()
+        ticket['thread'] = thread
+        # Present the loading state before computation starts. This drains only
+        # geometry/repaint work, never user commands or timer callbacks.
+        self.root.update_idletasks()
+        thread.start()
 
     def job_cancelled(self):
         ticket = getattr(self._job_local, 'ticket', None)
@@ -87,6 +93,7 @@ class BackgroundJobs:
 
     def _end_job_ui(self):
         self.busy = False
+        if hasattr(self,'show_task_loading'):self.show_task_loading(False)
         self.spinner.stop(); self.spinner.grid_remove(); self.cancel_task_button.grid_remove()
         self.task_progress_var.set('')
         if self._job_timer is not None: self.root.after_cancel(self._job_timer); self._job_timer=None
@@ -101,7 +108,8 @@ class BackgroundJobs:
             try: job['on_error'](TaskCancelled('任务已取消，当前数据保留。'))
             except Exception: pass
         self._sync_controls()
-        self.status_var.set('任务已取消，未提交结果；底层计算将结束后释放，当前数据保留。')
+        self.status_var.set('取消中 · 已停止提交结果；当前阶段不可中断，等待后台释放。当前数据保留。')
+        if hasattr(self,'_task_status_changed'): self._task_status_changed()
 
     def _poll(self):
         if self.closed: return
@@ -127,5 +135,10 @@ class BackgroundJobs:
                 self._sync_controls()
             # Retire payloads on the Tk thread; never clear a Figure attached to a
             # live canvas. Unpresented worker results have Agg-only figures.
+            was_cancelled = ticket['cancel'].is_set()
             self._retired_jobs = [j for j in self._retired_jobs if j is not ticket]
+            if was_cancelled and self._active_job is None and not self._retired_jobs:
+                self.status_var.set('已取消 · 后台资源已释放，当前数据保留。')
+                if hasattr(self,'_task_status_changed'): self._task_status_changed()
+                if hasattr(self,'sync_shell_commands'): self.sync_shell_commands()
         self.poll_id = self.root.after(80,self._poll)

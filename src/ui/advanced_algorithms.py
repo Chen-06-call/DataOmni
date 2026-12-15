@@ -24,8 +24,45 @@ class AdvancedAlgorithmsPanel:
         self.apriori_tab=ttk.Frame(self.pages,padding=px(12));self.anomaly_tab=ttk.Frame(self.pages,padding=px(12));self.stats_tab=ttk.Frame(self.pages,padding=px(12))
         self.rfm_tab=ttk.Frame(self.pages,padding=px(12));self.timeseries_tab=ttk.Frame(self.pages,padding=px(12))
         for page,title in ((self.apriori_tab,'关联规则 Apriori'),(self.anomaly_tab,'孤立森林'),(self.stats_tab,'统计检验'),(self.rfm_tab,'RFM 客户分层'),(self.timeseries_tab,'时间序列')):self.pages.add(page,text=title)
+        self.parameter_pages={}
         self._build_apriori();self._build_anomaly();self._build_stats();self._build_rfm();self._build_timeseries()
+        for page in (self.stats_tab,self.rfm_tab,self.timeseries_tab):page.rowconfigure(1,weight=1)
+        self.pages.bind('<<NotebookTabChanged>>',lambda e:self.show_parameters(),add=True)
         self.sync()
+
+    def _parameter_host(self,page):
+        tab=ttk.Frame(self.app.left_notebook)
+        self.app.left_notebook.add(tab,text=self.pages.tab(page,'text'))
+        self.parameter_pages[str(page)]=tab
+        page.columnconfigure(0,weight=1)
+        page.rowconfigure(0,weight=1)
+        return self.app._scroll_page(tab)
+
+    def show_parameters(self):
+        if self.app.tabs.select()!=str(self.app.advanced_tab):return
+        page=self.pages.select()
+        if page in self.parameter_pages:
+            self.app.left_notebook.select(self.parameter_pages[page])
+            if hasattr(self.app,'property_name'):self.app.property_name.set(self.pages.tab(page,'text')+' · 参数')
+
+    def _compact_parameters(self,widget):
+        # Flatten form rows only; result tables and their scrollbars remain untouched.
+        children=widget.winfo_children()
+        for child in children:
+            if isinstance(child,ttk.Label):child.configure(wraplength=self.app.px(260))
+            if isinstance(child,(ttk.Entry,ttk.Combobox,ttk.Spinbox)):child.configure(width=18)
+            if isinstance(child,ttk.Frame) and not isinstance(child,CheckFieldList):self._compact_parameters(child)
+        packed=[w for w in children if w.winfo_manager()=='pack']
+        gridded=[w for w in children if w.winfo_manager()=='grid']
+        if packed:
+            for child in packed:child.pack_forget()
+            for i,child in enumerate(packed):child.grid(row=i,column=0,sticky='ew',pady=self.app.px(4))
+            widget.columnconfigure(0,weight=1)
+        elif gridded and any(int(w.grid_info().get('column',0))>0 for w in gridded):
+            ordered=sorted(gridded,key=lambda w:(int(w.grid_info()['row']),int(w.grid_info()['column'])))
+            for col in range(widget.grid_size()[0]):widget.columnconfigure(col,weight=0,minsize=0,uniform='')
+            for i,child in enumerate(ordered):child.grid(row=i,column=0,columnspan=1,sticky='ew',pady=self.app.px(3),padx=0)
+            widget.columnconfigure(0,weight=1)
 
     def _tree(self,parent,columns,*,height=12):
         frame=ttk.Frame(parent);frame.columnconfigure(0,weight=1);frame.rowconfigure(0,weight=1)
@@ -35,9 +72,9 @@ class AdvancedAlgorithmsPanel:
         return frame,tree
 
     def _build_apriori(self):
-        p=self.apriori_tab;p.columnconfigure(0,weight=1);p.rowconfigure(2,weight=1)
+        result_page=self.apriori_tab;p=self._parameter_host(result_page);p.columnconfigure(0,weight=1);p.rowconfigure(2,weight=1)
         ttk.Label(p,text='选择商品字段。未指定交易编号时每行视为一笔交易；多值拆分数据应保留交易编号。',style='Muted.TLabel',wraplength=self.app.px(760)).grid(row=0,column=0,sticky='w')
-        self.item_fields=CheckFieldList(p,self.app,height=125,columns=3);self.item_fields.grid(row=1,column=0,sticky='ew',pady=(self.app.px(6),self.app.px(6)))
+        self.item_fields=CheckFieldList(p,self.app,height=125,columns=1);self.item_fields.grid(row=1,column=0,sticky='ew',pady=(self.app.px(6),self.app.px(6)))
         controls=ttk.Frame(p);controls.grid(row=2,column=0,sticky='new');controls.columnconfigure(1,weight=1)
         ttk.Label(controls,text='交易编号（可选）').grid(row=0,column=0,sticky='w',padx=(0,self.app.px(8)))
         self.transaction_var=tk.StringVar(value='')
@@ -53,13 +90,13 @@ class AdvancedAlgorithmsPanel:
         self.export_rules_button=ttk.Button(buttons,text='导出 CSV / Excel',command=self.export_rules);self.export_rules_button.pack(side='left',padx=self.app.px(8))
         self.rule_message=tk.StringVar(value='支持度是包含前后件交易的比例；提升度 >1 表示正向关联，不代表因果关系。')
         ttk.Label(controls,textvariable=self.rule_message,style='Muted.TLabel',wraplength=self.app.px(760)).grid(row=5,column=0,columnspan=2,sticky='w')
-        holder,self.rule_tree=self._tree(p,['前件','后件','支持度','置信度','提升度'],height=9);holder.grid(row=3,column=0,sticky='nsew',pady=(self.app.px(8),0));p.rowconfigure(3,weight=1)
+        holder,self.rule_tree=self._tree(result_page,['前件','后件','支持度','置信度','提升度'],height=9);holder.grid(row=0,column=0,sticky='nsew');self._compact_parameters(p)
         self.rule_table=None;self.rule_source=None
 
     def _build_anomaly(self):
-        p=self.anomaly_tab;p.columnconfigure(0,weight=1);p.rowconfigure(4,weight=1)
+        result_page=self.anomaly_tab;p=self._parameter_host(result_page);p.columnconfigure(0,weight=1);p.rowconfigure(4,weight=1)
         ttk.Label(p,text='勾选数值特征。缺失值在模型副本中以中位数填充，Is_Anomaly 列将作为一次可撤销操作写入当前数据。',style='Muted.TLabel',wraplength=self.app.px(760)).grid(row=0,column=0,sticky='w')
-        self.anomaly_fields=CheckFieldList(p,self.app,height=100,columns=3);self.anomaly_fields.grid(row=1,column=0,sticky='ew',pady=self.app.px(5))
+        self.anomaly_fields=CheckFieldList(p,self.app,height=100,columns=1);self.anomaly_fields.grid(row=1,column=0,sticky='ew',pady=self.app.px(5))
         row=ttk.Frame(p);row.grid(row=2,column=0,sticky='w')
         ttk.Label(row,text='预期异常比例').pack(side='left')
         self.contamination_var=tk.StringVar(value='.10');self.contamination_entry=ttk.Entry(row,textvariable=self.contamination_var,width=9);self.contamination_entry.pack(side='left',padx=self.app.px(8))
@@ -67,12 +104,12 @@ class AdvancedAlgorithmsPanel:
         self.save_anomaly_button=ttk.Button(row,text='保存散点图',command=self.save_anomaly);self.save_anomaly_button.pack(side='left',padx=self.app.px(8))
         self.anomaly_message=tk.StringVar(value='蓝色为正常、红色为异常。超过 2 个特征时使用标准化特征的 PCA 前两维。')
         ttk.Label(p,textvariable=self.anomaly_message,style='Muted.TLabel',wraplength=self.app.px(760)).grid(row=3,column=0,sticky='w',pady=self.app.px(5))
-        self.chart_frame=ttk.Frame(p);self.chart_frame.grid(row=4,column=0,sticky='nsew');self.chart_frame.columnconfigure(0,weight=1);self.chart_frame.rowconfigure(0,weight=1)
-        self.anomaly_empty=ttk.Label(self.chart_frame,text='运行检测后显示异常分布',style='Muted.TLabel',anchor='center');self.anomaly_empty.grid(row=0,column=0,sticky='nsew')
+        self.chart_frame=ttk.Frame(result_page);self.chart_frame.grid(row=0,column=0,sticky='nsew');self.chart_frame.columnconfigure(0,weight=1);self.chart_frame.rowconfigure(0,weight=1)
+        self.anomaly_empty=ttk.Label(self.chart_frame,text='运行检测后显示异常分布',style='Muted.TLabel',anchor='center');self.anomaly_empty.grid(row=0,column=0,sticky='nsew');self._compact_parameters(p)
         self.anomaly_result=None;self.anomaly_source=None
 
     def _build_stats(self):
-        p=self.stats_tab;p.columnconfigure(0,weight=1);p.rowconfigure(5,weight=1)
+        result_page=self.stats_tab;p=self._parameter_host(result_page);p.columnconfigure(0,weight=1);p.rowconfigure(5,weight=1)
         ttk.Label(p,text='t 检验使用 Welch 独立样本（不配对）；卡方检验检查分类变量关联，不表示因果关系。',style='Muted.TLabel',wraplength=self.app.px(760)).grid(row=0,column=0,sticky='w')
         controls=ttk.Frame(p);controls.grid(row=1,column=0,sticky='ew',pady=self.app.px(8));controls.columnconfigure(1,weight=1)
         ttk.Label(controls,text='检验方法').grid(row=0,column=0,sticky='w',padx=(0,self.app.px(8)))
@@ -86,11 +123,11 @@ class AdvancedAlgorithmsPanel:
         self.test_button=ttk.Button(controls,text='运行检验',style='Primary.TButton',command=lambda:self.app.guard(self.run_test));self.test_button.grid(row=4,column=1,sticky='w',pady=self.app.px(8))
         self.test_message=tk.StringVar(value='双侧检验；缺失行成对略过。结论只针对统计假设，不说明因果。')
         ttk.Label(p,textvariable=self.test_message,style='Section.TLabel',wraplength=self.app.px(760)).grid(row=2,column=0,sticky='ew',pady=(self.app.px(8),self.app.px(12)))
-        holder,self.test_tree=self._tree(p,['检验','统计量','P值','显著性水平','有效样本','略过缺失行','结论','说明'],height=7);holder.grid(row=3,column=0,sticky='nsew');p.rowconfigure(3,weight=1)
-        self.detail_frame,self.detail_tree=self._tree(p,['组别','样本数','均值'],height=6);self.detail_frame.grid(row=4,column=0,sticky='nsew',pady=(self.app.px(8),0));p.rowconfigure(4,weight=1)
+        holder,self.test_tree=self._tree(result_page,['检验','统计量','P值','显著性水平','有效样本','略过缺失行','结论','说明'],height=7);holder.grid(row=0,column=0,sticky='nsew')
+        self.detail_frame,self.detail_tree=self._tree(result_page,['组别','样本数','均值'],height=6);self.detail_frame.grid(row=1,column=0,sticky='nsew',pady=(self.app.px(8),0));self._compact_parameters(p)
 
     def _build_rfm(self):
-        p=self.rfm_tab;p.columnconfigure(0,weight=1);p.rowconfigure(5,weight=3);p.rowconfigure(6,weight=5)
+        result_page=self.rfm_tab;p=self._parameter_host(result_page);p.columnconfigure(0,weight=1);p.rowconfigure(5,weight=3);p.rowconfigure(6,weight=5)
         ttk.Label(p,text="按客户汇总最近消费、消费频次和消费金额，分数范围 1–5。交易金额可不选，此时只计算 R、F。",style="Muted.TLabel",wraplength=self.app.px(820)).grid(row=0,column=0,sticky="w")
         controls=ttk.Frame(p);controls.grid(row=1,column=0,sticky="ew",pady=self.app.px(7))
         specs=(("客户标识列","rfm_customer_var","rfm_customer_combo",[]),("交易日期列","rfm_date_var","rfm_date_combo",[]),("交易金额列（可选）","rfm_amount_var","rfm_amount_combo",[""]),("统计基准日期（可选）","rfm_reference_var","rfm_reference_entry",None))
@@ -111,18 +148,19 @@ class AdvancedAlgorithmsPanel:
         self.rfm_save_button=ttk.Button(buttons,text="保存分层图",command=self.save_rfm);self.rfm_save_button.pack(side="left")
         self.rfm_message=tk.StringVar(value="完成后显示客户分层汇总、明细和占比图。")
         ttk.Label(p,textvariable=self.rfm_message,style="Muted.TLabel",wraplength=self.app.px(820)).grid(row=3,column=0,sticky="w")
-        self.rfm_tables=ttk.Notebook(p);self.rfm_tables.grid(row=5,column=0,sticky="nsew",pady=(self.app.px(5),self.app.px(5)))
+        self.rfm_tables=ttk.Notebook(result_page);self.rfm_tables.grid(row=0,column=0,sticky="nsew",pady=(self.app.px(5),self.app.px(5)))
         summary_page=ttk.Frame(self.rfm_tables);summary_page.columnconfigure(0,weight=1);summary_page.rowconfigure(0,weight=1)
         self.rfm_summary_holder,self.rfm_summary_tree=self._tree(summary_page,["客户分层","客户数","占比","平均R","平均F","平均M"],height=6);self.rfm_summary_holder.grid(row=0,column=0,sticky="nsew")
         detail_page=ttk.Frame(self.rfm_tables);detail_page.columnconfigure(0,weight=1);detail_page.rowconfigure(0,weight=1)
         self.rfm_detail_holder,self.rfm_detail_tree=self._tree(detail_page,["客户","R","F","M","R_score","F_score","M_score","RFM_score","客户分层"],height=7);self.rfm_detail_holder.grid(row=0,column=0,sticky="nsew")
         self.rfm_tables.add(summary_page,text="分层汇总");self.rfm_tables.add(detail_page,text="客户明细")
-        self.rfm_chart_frame=ttk.Frame(p);self.rfm_chart_frame.grid(row=6,column=0,sticky="nsew");self.rfm_chart_frame.columnconfigure(0,weight=1);self.rfm_chart_frame.rowconfigure(0,weight=1)
+        self.rfm_chart_frame=ttk.Frame(result_page);self.rfm_chart_frame.grid(row=1,column=0,sticky="nsew");self.rfm_chart_frame.columnconfigure(0,weight=1);self.rfm_chart_frame.rowconfigure(0,weight=1)
         self.rfm_empty=ttk.Label(self.rfm_chart_frame,text="生成后显示客户分层占比图",style="Muted.TLabel",anchor="center");self.rfm_empty.grid(row=0,column=0,sticky="nsew")
+        self._compact_parameters(p)
         self.rfm_result=None;self.rfm_source=None;self.rfm_canvas=None
 
     def _build_timeseries(self):
-        p=self.timeseries_tab;p.columnconfigure(0,weight=1);p.rowconfigure(4,weight=2);p.rowconfigure(5,weight=5)
+        result_page=self.timeseries_tab;p=self._parameter_host(result_page);p.columnconfigure(0,weight=1);p.rowconfigure(4,weight=2);p.rowconfigure(5,weight=5)
         ttk.Label(p,text="将日期字段按日、周、月、季度或年重采样，并按选定方式汇总。无效日期会跳过并计数。",style="Muted.TLabel",wraplength=self.app.px(820)).grid(row=0,column=0,sticky="w")
         controls=ttk.Frame(p);controls.grid(row=1,column=0,sticky="ew",pady=self.app.px(7))
         self.ts_date_var=tk.StringVar();self.ts_value_var=tk.StringVar();self.ts_frequency_var=tk.StringVar(value="月");self.ts_agg_var=tk.StringVar(value="求和");self.ts_ma_var=tk.StringVar(value="")
@@ -140,9 +178,10 @@ class AdvancedAlgorithmsPanel:
         self.ts_save_button=ttk.Button(actions,text="保存趋势图",command=self.save_timeseries);self.ts_save_button.pack(side="left")
         self.ts_message=tk.StringVar(value="日期无效行会被跳过并在结果提示。")
         ttk.Label(p,textvariable=self.ts_message,style="Muted.TLabel",wraplength=self.app.px(820)).grid(row=3,column=0,sticky="w",pady=(self.app.px(3),self.app.px(5)))
-        holder,self.ts_tree=self._tree(p,["日期","数值","移动平均"],height=6);holder.grid(row=4,column=0,sticky="nsew",pady=(0,self.app.px(6)))
-        self.ts_chart_frame=ttk.Frame(p);self.ts_chart_frame.grid(row=5,column=0,sticky="nsew");self.ts_chart_frame.columnconfigure(0,weight=1);self.ts_chart_frame.rowconfigure(0,weight=1)
+        holder,self.ts_tree=self._tree(result_page,["日期","数值","移动平均"],height=6);holder.grid(row=0,column=0,sticky="nsew",pady=(0,self.app.px(6)))
+        self.ts_chart_frame=ttk.Frame(result_page);self.ts_chart_frame.grid(row=1,column=0,sticky="nsew");self.ts_chart_frame.columnconfigure(0,weight=1);self.ts_chart_frame.rowconfigure(0,weight=1)
         self.ts_empty=ttk.Label(self.ts_chart_frame,text="生成后显示趋势图",style="Muted.TLabel",anchor="center");self.ts_empty.grid(row=0,column=0,sticky="nsew")
+        self._compact_parameters(p)
         self.ts_result=None;self.ts_canvas=None;self.ts_source=None
 
     def _numeric(self,frame):return [c for c in frame if pd.api.types.is_numeric_dtype(frame[c]) and not pd.api.types.is_bool_dtype(frame[c]) and not pd.api.types.is_complex_dtype(frame[c])]

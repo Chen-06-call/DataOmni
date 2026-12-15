@@ -7,7 +7,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 
 from src.core import updater
-from src.ui.ui_theme import THEMES, save_theme
+from src.ui.ui_theme import THEMES, LAYOUTS, DEFAULT_THEME, DEFAULT_LAYOUT, save_theme
 from src.version import __version__
 
 
@@ -15,6 +15,8 @@ class SettingsFrame(ttk.Frame):
     def __init__(self, app, parent):
         super().__init__(parent)
         self.app = app
+        self.previous_layout = app.layout_key
+        self.selected_layout = tk.StringVar(value=self.previous_layout)
         self.previous = app.theme_key
         self.selected = tk.StringVar(value=self.previous)
         self.auto_check = tk.BooleanVar(value=app.preferences["auto_check_updates"])
@@ -50,8 +52,9 @@ class SettingsFrame(ttk.Frame):
         self.back_button.grid(row=0, column=1, rowspan=2, sticky="e")
         ttk.Separator(self).grid(row=1, column=0, sticky="ew")
 
-        body = ttk.Frame(self, padding=px(32))
-        body.grid(row=2, column=0, sticky="nsew")
+        holder=ttk.Frame(self)
+        holder.grid(row=2,column=0,sticky='nsew')
+        body=self.app._scroll_page(holder)
         body.columnconfigure(0, weight=3, uniform="settings-body")
         body.columnconfigure(1, weight=2, uniform="settings-body")
         body.rowconfigure(1, weight=1)
@@ -60,7 +63,7 @@ class SettingsFrame(ttk.Frame):
         for col in (0, 1):
             general.columnconfigure(col, weight=1, uniform="themes")
         ttk.Label(general, text="界面主题", style="Section.TLabel").grid(row=0, column=0, columnspan=2, sticky="w")
-        ttk.Label(general, text="四套主题同步作用于工作台、表格、图表与设置页。", style="Muted.TLabel",
+        ttk.Label(general, text="六套主题同步作用于工作台、表格、图表与设置页。", style="Muted.TLabel",
                   wraplength=px(430)).grid(row=1, column=0, columnspan=2, sticky="w", pady=(px(6), px(20)))
         for index, (key, palette) in enumerate(THEMES.items()):
             card = ttk.Frame(general, padding=px(12), style="Surface.TFrame")
@@ -76,19 +79,26 @@ class SettingsFrame(ttk.Frame):
             strip.create_rectangle(px(52), px(8), px(146), px(18), fill=palette["brand"], outline="")
             strip.create_rectangle(px(52), px(26), px(146), px(32), fill=palette["muted"], outline="")
             strip.create_rectangle(px(52), px(40), px(120), px(46), fill=palette["surface_alt"], outline="")
+        ttk.Label(general, text="布局 · 与主题独立", style="Section.TLabel").grid(row=5, column=0, columnspan=2, sticky="w")
+        layouts = ttk.Frame(general)
+        layouts.grid(row=6, column=0, columnspan=2, sticky="ew")
+        for col, (key, label) in enumerate(LAYOUTS.items()):
+            ttk.Radiobutton(layouts, text=f"{key} · {label}", variable=self.selected_layout, value=key,
+                            command=self.preview).grid(row=col, column=0, sticky="w",pady=px(4))
         ttk.Label(general, textvariable=self.message, style="Muted.TLabel", wraplength=px(430), justify="left").grid(
-            row=4, column=0, columnspan=2, sticky="nw", pady=(px(8), 0))
+            row=7, column=0, columnspan=2, sticky="nw", pady=(px(8), 0))
         self.auto_check_button = ttk.Checkbutton(general, text="启动时自动检查更新", variable=self.auto_check)
-        self.auto_check_button.grid(row=5, column=0, columnspan=2, sticky="w", pady=(px(12), 0))
+        self.auto_check_button.grid(row=8, column=0, columnspan=2, sticky="w", pady=(px(12), 0))
         self.notify_button = ttk.Checkbutton(general, text="发现新版本时弹窗提醒", variable=self.notify_updates)
-        self.notify_button.grid(row=6, column=0, columnspan=2, sticky="w", pady=px(4))
+        self.notify_button.grid(row=9, column=0, columnspan=2, sticky="w", pady=px(4))
         ttk.Label(general, text="保存后生效；关闭弹窗仍可在设置或底部通知中查看新版。\n启动检查仅一次，手动检查始终可用。", style="Muted.TLabel",
-                  wraplength=px(430)).grid(row=7, column=0, columnspan=2, sticky="w")
-        general.rowconfigure(8, weight=1)
+                  wraplength=px(430)).grid(row=10, column=0, columnspan=2, sticky="w")
+        general.rowconfigure(11, weight=1)
         self.auto_restore_button=ttk.Checkbutton(general,text='自动保存会话，下次启动时提示恢复',variable=self.auto_restore)
-        self.auto_restore_button.grid(row=8,column=0,columnspan=2,sticky='nw',pady=px(8))
-        ttk.Label(general,text='仅保存在本机用户配置目录；关闭此项会删除临时恢复文件。',style='Muted.TLabel',wraplength=px(430)).grid(row=9,column=0,columnspan=2,sticky='w')
+        self.auto_restore_button.grid(row=11,column=0,columnspan=2,sticky='nw',pady=px(8))
+        ttk.Label(general,text='仅保存在本机用户配置目录；关闭此项会删除临时恢复文件。',style='Muted.TLabel',wraplength=px(430)).grid(row=12,column=0,columnspan=2,sticky='w')
 
+        ttk.Button(general,text='管理最近文件',command=self.app.open_recent).grid(row=13,column=0,columnspan=2,sticky='w',pady=px(12))
         about = ttk.LabelFrame(body, text="关于", padding=px(20))
         about.grid(row=0, column=1, sticky="new")
         about.columnconfigure(0, weight=1)
@@ -110,41 +120,56 @@ class SettingsFrame(ttk.Frame):
         footer.grid(row=3, column=0, sticky="ew")
         footer.columnconfigure(0, weight=1)
         ttk.Label(footer, text="返回工作台会保留数据、图表和建模结果。", style="Status.TLabel").grid(row=0, column=0, sticky="w")
+        ttk.Button(footer, text="恢复默认", command=self.restore_defaults).grid(row=0, column=3, padx=px(8))
         self.cancel_button = ttk.Button(footer, text="取消更改", command=self.cancel, style="Secondary.TButton")
-        self.cancel_button.grid(row=0, column=1, padx=px(8))
+        self.cancel_button.grid(row=0, column=4, padx=px(8))
         self.save_button = ttk.Button(footer, text="保存设置", command=self.save, style="Primary.TButton")
-        self.save_button.grid(row=0, column=2)
+        self.save_button.grid(row=0, column=5)
 
     def enter(self):
         self.previous = self.app.theme_key
+        self.previous_layout = self.app.layout_key
         self.selected.set(self.previous)
+        self.selected_layout.set(self.previous_layout)
         self.auto_check.set(self.app.preferences["auto_check_updates"])
         self.notify_updates.set(self.app.preferences["notify_updates"])
         self.auto_restore.set(self.app.preferences.get('auto_restore',True))
         self.message.set("选择主题可即时预览；未保存直接返回将恢复原主题。")
 
+    def restore_defaults(self):
+        self.selected.set(DEFAULT_THEME)
+        self.selected_layout.set(DEFAULT_LAYOUT)
+        self.auto_check.set(True)
+        self.notify_updates.set(True)
+        self.auto_restore.set(True)
+        self.preview()
+
     def preview(self):
+        self.app.set_layout(self.selected_layout.get())
         self.app.set_theme(self.selected.get())
-        self.message.set("主题预览中，点击保存后下次启动继续使用。")
+        self.message.set("主题与布局预览中，点击保存后下次启动继续使用。")
 
     def back(self):
         self.cancel()
 
     def cancel(self):
+        self.app.set_layout(self.previous_layout)
         self.app.set_theme(self.previous)
-        self.app.status_var.set("主题更改已取消" if self.selected.get() != self.previous else "已返回工作台")
+        self.app.status_var.set("更改已取消" if self.selected.get() != self.previous or self.selected_layout.get() != self.previous_layout else "已返回工作台")
         self.app.show_workbench()
 
     def save(self):
         try:
-            save_theme(self.selected.get(), auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get())
+            save_theme(self.selected.get(), auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get(), layout=self.selected_layout.get())
         except Exception as exc:
             self.message.set("保存失败：" + str(exc))
             self.app.error(exc)
             return
         self.app.set_theme(self.selected.get())
+        self.app.set_layout(self.selected_layout.get())
+        self.previous_layout = self.selected_layout.get()
         self.previous = self.selected.get()
-        self.app.preferences.update(theme=self.previous, auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get())
+        self.app.preferences.update(layout=self.previous_layout,theme=self.previous, auto_check_updates=self.auto_check.get(), notify_updates=self.notify_updates.get(),auto_restore=self.auto_restore.get())
         if not self.auto_restore.get():
             if self.app._recovery_timer is not None:self.app.root.after_cancel(self.app._recovery_timer);self.app._recovery_timer=None
             # Existing queued writes must finish before the checkpoint is removed.

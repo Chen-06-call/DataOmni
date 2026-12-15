@@ -28,7 +28,7 @@ class MissingPanel:
         self.save_button = ttk.Button(actions, text="保存诊断图", style="Secondary.TButton", command=lambda: app.guard(self.save))
         self.save_button.grid(row=0, column=1, padx=px(8), sticky="w")
         app.add_tooltip(self.apply_button, "在副本上执行全部删列/填充建议，人工处理项保留；成功后作为一步提交，可撤销")
-        self.message = tk.StringVar(value="点击左侧「缺失值诊断」，预览矩阵和全量建议；诊断本身不修改数据。")
+        self.message = tk.StringVar(value="从清洗模块运行「缺失值诊断」，预览矩阵和全量建议；诊断本身不修改数据。")
         label = ttk.Label(panel, textvariable=self.message, style="Muted.TLabel", wraplength=px(600), justify="left")
         label.grid(row=2, column=0, sticky="ew", pady=(0, px(6)))
         label.bind("<Configure>", lambda e: label.configure(wraplength=max(px(250), e.width)))

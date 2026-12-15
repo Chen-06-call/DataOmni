@@ -42,6 +42,7 @@ class PreviewNavigation:
         self.decorate()
         app._preview_window=(start,start+len(positions))
         self.message.set(f'第 {self.page+1} / {pages} 页 · 每页 {limit} 行');self.page_var.set(str(self.page+1))
+        if hasattr(app,'mark_workspace_tabs'):app.mark_workspace_tabs(app.preview_tabs)
         self.previous.configure(state='normal' if self.page>0 and not app.busy else 'disabled')
         self.next.configure(state='normal' if self.page+1<pages and not app.busy else 'disabled')
         app.preview_tabs.tab(app.preview_data_tab,text='数据表 · '+app.preview_range_var.get())

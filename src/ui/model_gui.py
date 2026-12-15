@@ -34,7 +34,7 @@ class ModelPanel:
         px = self.app.px
         panel = ttk.Frame(self.parent, padding=(12, 4))
         stack(panel, stretch=True)
-        heading = ttk.Frame(panel)
+        heading = self.heading = ttk.Frame(panel)
         stack(heading, pady=(0, 6))
         inline(ttk.Label(heading, text="智能建模", style="Section.TLabel"))
         self.mode_var = tk.StringVar(value="单模型训练")
@@ -44,21 +44,37 @@ class ModelPanel:
         self.app.add_tooltip(self.mode_combo, "切换单模型训练或在同一测试集上比较多个回归/分类算法")
 
         # 复用标题工具行，避免额外一行挤压最低尺寸/150% DPI 下的特征与图表。
-        offline = ttk.Frame(heading)
+        offline = self.offline_actions = ttk.Frame(heading)
         inline(offline, padx=(8, 0))
-        self.load_model_button = ttk.Button(offline, text="📂 加载模型并预测", style="Model.TButton",
+        self.load_model_button = ttk.Button(offline, text="加载模型并预测", style="Model.TButton",
                                             command=lambda: self.app.guard(self.load_and_predict))
         inline(self.load_model_button)
-        self.save_model_button = ttk.Button(offline, text="💾 保存模型", style="Model.TButton", state="disabled",
+        self.save_model_button = ttk.Button(offline, text="保存模型", style="Model.TButton", state="disabled",
                                             command=lambda: self.app.guard(self.save_model))
         inline(self.save_model_button, padx=(8, 0))
         self.app.add_tooltip(self.load_model_button, "选择可信的 DataOmni .pkl 模型及新 CSV/Excel，在后台批量预测，无需导入训练数据")
         self.app.add_tooltip(self.save_model_button, "保存单模型回归/分类的完整预处理管线、特征顺序和标签映射")
 
-        options = ttk.Frame(panel)
-        stack(options)
+        self.parameter_tab=ttk.Frame(self.app.left_notebook)
+        self.app.left_notebook.add(self.parameter_tab,text='建模')
+        self.parameter_tab.columnconfigure(0,weight=1);self.parameter_tab.rowconfigure(0,weight=1)
+        self.parameter_canvas=tk.Canvas(self.parameter_tab,highlightthickness=0,bg=self.app.colors['canvas'])
+        self.parameter_canvas.grid(row=0,column=0,sticky='nsew')
+        parameter_scroll=ttk.Scrollbar(self.parameter_tab,command=self.parameter_canvas.yview)
+        parameter_scroll.grid(row=0,column=1,sticky='ns');self.parameter_canvas.configure(yscrollcommand=parameter_scroll.set)
+        self.parameter_content=ttk.Frame(self.parameter_canvas)
+        self.parameter_content.columnconfigure(0,weight=1);self.parameter_content.rowconfigure(1,weight=1)
+        parameter_window=self.parameter_canvas.create_window((0,0),window=self.parameter_content,anchor='nw')
+        def resize_parameters(event):
+            self.parameter_canvas.itemconfigure(parameter_window,width=event.width,height=max(event.height,px(420)))
+            self.parameter_canvas.configure(scrollregion=self.parameter_canvas.bbox('all'))
+        self.parameter_canvas.bind('<Configure>',resize_parameters)
+        self.parameter_content.bind('<Configure>',lambda e:self.parameter_canvas.configure(scrollregion=self.parameter_canvas.bbox('all')))
+        self.parameter_canvas.bind('<MouseWheel>',lambda e:self.parameter_canvas.yview_scroll(-int(e.delta/120),'units'))
+        options = ttk.Frame(self.parameter_content,padding=(px(12),px(4)))
+        options.grid(row=0,column=0,sticky='ew')
         for column in range(3):
-            options.columnconfigure(column, weight=1, uniform="model-options")
+            options.columnconfigure(column, weight=0 if column==0 else 1, minsize=px(60) if column==0 else 0)
         self.task_var = tk.StringVar(value="分类")
         self.algorithm_var = tk.StringVar(value="逻辑回归")
         self.target_var = tk.StringVar()
@@ -67,8 +83,8 @@ class ModelPanel:
         self.figure_var = tk.StringVar()
         self.format_var = tk.StringVar(value="PNG")
         for i, (label, var, values, width) in enumerate((
-                ("任务", self.task_var, ["回归", "分类", "聚类"], 6),
-                ("算法", self.algorithm_var, ["逻辑回归", "随机森林分类"], 12),
+                ("任务", self.task_var, ["回归", "分类", "聚类"], 4),
+                ("算法", self.algorithm_var, ["逻辑回归", "随机森林分类"], 9),
                 ("目标字段", self.target_var, [], 10))):
             group = ttk.Frame(options)
             if i == 0: self.task_group = group
@@ -85,37 +101,36 @@ class ModelPanel:
                 self.algorithm_checks.grid_remove()
         ratio_group = ttk.Frame(options)
         self.ratio_group = ratio_group
-        ratio_group.grid(row=1, column=0, sticky="w", pady=(8, 0))
+        ratio_group.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.ratio_label = ttk.Label(ratio_group, text="测试集比例 (%)")
         inline(self.ratio_label)
         self.ratio_spin = ttk.Spinbox(ratio_group, from_=5, to=50, increment=5, textvariable=self.ratio_var, width=7)
         inline(self.ratio_spin, padx=(8, 0))
         k_group = ttk.Frame(options)
         self.k_group = k_group
-        k_group.grid(row=1, column=1, sticky="w", pady=(8, 0))
+        k_group.grid(row=1, column=0, columnspan=3, sticky="w", pady=(8, 0))
         self.k_label = ttk.Label(k_group, text="聚类数 K")
         inline(self.k_label)
         self.k_spin = ttk.Spinbox(k_group, from_=2, to=20, textvariable=self.k_var, width=7)
         inline(self.k_spin, padx=(8, 0))
         self.profile_button = ttk.Button(options, text="生成群体画像雷达图", command=lambda: self.app.guard(self.generate_cluster_profile),
                                          style="Model.TButton", state="disabled")
-        self.profile_button.grid(row=1, column=2, sticky="ew", padx=(8, 0), pady=(8, 0))
+        self.profile_button.grid(row=2, column=0, columnspan=3, sticky="ew", padx=(8, 0), pady=(8, 0))
         self.profile_button.grid_remove()
         self.analysis_button=ttk.Button(options,text='解释图 / 切分导出',style='Model.TButton',command=lambda:self.app.guard(self.open_explanation))
-        self.analysis_button.grid(row=1,column=2,sticky='ew',padx=(8,0),pady=(8,0))
+        self.analysis_button.grid(row=2,column=0,columnspan=3,sticky='ew',pady=(4,0))
         self.seed_var=tk.StringVar(value='42')
         self.app.add_tooltip(self.profile_button, "使用已训练 K-Means 的原始特征快照，按簇求均值后逐特征 Min-Max；至少 3 个数值特征")
 
         body = ttk.Frame(panel)
         stack(body, pady=(4, 0), stretch=True)
-        body.columnconfigure(0, weight=0, minsize=px(222))
-        body.columnconfigure(1, weight=1)
+        body.columnconfigure(0, weight=1)
+        body.columnconfigure(1, weight=0)
         body.rowconfigure(0, weight=1)
-        left = ttk.Frame(body, width=px(222), padding=(0, 0, px(12), 0))
+        left = ttk.Frame(self.parameter_content, padding=(px(12), 0, px(12), px(8)))
         result_viewport = ttk.Frame(body)
-        left.grid(row=0, column=0, sticky="nsew")
-        left.grid_propagate(False)
-        result_viewport.grid(row=0, column=1, sticky="nsew")
+        left.grid(row=1, column=0, sticky="nsew")
+        result_viewport.grid(row=0, column=0, sticky="nsew")
         result_viewport.columnconfigure(0, weight=1); result_viewport.rowconfigure(0, weight=1)
         self.result_canvas = tk.Canvas(result_viewport, highlightthickness=0, width=px(250), bg=self.app.colors["canvas"])
         self.result_canvas.grid(row=0, column=0, sticky="nsew")
@@ -141,7 +156,7 @@ class ModelPanel:
         self.clear_features.grid(row=1, column=1, sticky="ew", padx=(3, 0))
         list_frame = ttk.Frame(left)
         list_frame.grid(row=1, column=0, sticky="nsew")
-        self.features = CheckFieldList(list_frame, self.app, height=150)
+        self.features = CheckFieldList(list_frame, self.app, height=120)
         list_frame.columnconfigure(0, weight=1); list_frame.rowconfigure(0, weight=1)
         self.features.grid(row=0, column=0, sticky="nsew")
         actions = ttk.Frame(left)
@@ -170,7 +185,7 @@ class ModelPanel:
         note_frame = ttk.Frame(left)
         self.note_frame = note_frame
         note_frame.grid(row=3, column=0, sticky="ew", pady=(6, 0))
-        self.note_text = tk.Text(note_frame, height=3, width=18, wrap="word", relief="flat",
+        self.note_text = tk.Text(note_frame, height=2, width=18, wrap="word", relief="flat",
                                  bg=self.app.colors["surface"], fg=self.app.colors["muted"],
                                  font=(self.app.font, -px(12)), insertbackground=self.app.colors["ink"])
         inline(self.note_text, stretch=True)
@@ -196,7 +211,7 @@ class ModelPanel:
         stack(metric_holder)
         metric_holder.grid_propagate(False)
         self.metric_tree = self.app._tree(metric_holder)
-        self.chart_frame = ttk.Frame(right, height=px(300))
+        self.chart_frame = ttk.Frame(right, height=px(220))
         stack(self.chart_frame, pady=(8, 0), stretch=True)
         self.chart_frame.grid_propagate(False)
         self.chart_frame.columnconfigure(0, weight=1)
@@ -277,7 +292,7 @@ class ModelPanel:
             self.algorithm_checks.grid()
             self.note_frame.grid_remove()
             self.metric_holder.configure(height=self.app.px(132))
-            self.ratio_group.grid(in_=self.task_group, row=2, column=0, sticky="w", pady=(6, 0))
+            self.ratio_group.grid(in_=self.task_group.master, row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
             self.k_group.grid_remove()
             # 对比模式保留必需的对比表/图导出，单模型预测入口切回单模型即可使用。
             # 减少一行操作，最低窗口仍保留可滚动特征区域。
@@ -290,8 +305,10 @@ class ModelPanel:
             self.algorithm_combo.grid()
             self.note_frame.grid()
             self.metric_holder.configure(height=self.app.px(150))
-            self.ratio_group.grid(in_=self.task_group.master, row=1, column=0, sticky="w", pady=(8, 0))
-            self.k_group.grid()
+            self.ratio_group.grid(in_=self.task_group.master, row=1, column=0, columnspan=3, sticky="w", pady=(6, 0))
+            if self.task_var.get()=='聚类':
+                self.k_group.grid();self.ratio_group.grid_remove()
+            else:self.k_group.grid_remove()
             self.export_prediction_button.grid()
             self.save_figures_button.grid_configure(row=2)
             self.format_combo.grid_configure(row=2)
@@ -300,6 +317,8 @@ class ModelPanel:
 
     def _resize_results(self):
         if not hasattr(self, "metric_holder"): return
+        narrow=self.parent.winfo_width()<self.app.px(600)
+        self.offline_actions.grid_configure(row=1 if narrow else 0,column=0 if narrow else 2,columnspan=3 if narrow else 1,sticky='w',pady=(self.app.px(4),0) if narrow else 0)
         comparison = self.mode_var.get() == "多模型对比"
         portrait = self.result is not None and self.result.task == "聚类" and self.figure_var.get() == "群体画像雷达图"
         compact = comparison and self.app.root.winfo_height() < self.app.px(800)

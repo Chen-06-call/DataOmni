@@ -42,6 +42,8 @@ class Tooltip:
     """悬停与键盘焦点均可查看；离开、按键、销毁时取消定时任务。"""
     def __init__(self, widget, text, colors, *, delay=500):
         self.widget, self.text, self.colors = widget, text, colors
+        self._base_text = text
+        self.disabled_reason = None
         self.delay, self.after_id, self.window = delay, None, None
         for event in ("<Enter>", "<FocusIn>"):
             widget.bind(event, self.schedule, add=True)
@@ -58,14 +60,27 @@ class Tooltip:
         if not self.widget.winfo_exists():
             return
         c = self.colors()
+        text=self.text
+        try:
+            disabled=('disabled' in self.widget.state()) if hasattr(self.widget,'state') else str(self.widget.cget('state'))=='disabled'
+            if disabled:
+                from src.ui.themed_dialogs import app_for
+                app=app_for(self.widget)
+                # Field checkboxes already carry a precise type/target-leakage reason.
+                specific_field = self.widget.winfo_class() == 'TCheckbutton' and self.text and app is not None and app.session.current is not None and not app.busy
+                if callable(self.disabled_reason):text=self.disabled_reason()
+                elif not specific_field and app is not None and hasattr(app,'disabled_reason'):text=app.disabled_reason(self.widget)
+        except (tk.TclError,AttributeError):pass
         self.window = tk.Toplevel(self.widget)
         self.window.wm_overrideredirect(True)
-        label = tk.Label(self.window, text=self.text, bg=c["ink"], fg=c["canvas"],
-                         relief="flat", padx=10, pady=6)
+        label = tk.Label(self.window, text=text, bg=c["ink"], fg=c["canvas"],
+                         relief="flat", padx=10, pady=6, wraplength=min(520,max(240,self.widget.winfo_screenwidth()//2)),justify="left")
         label.grid()
         self.window.update_idletasks()
         x = min(self.widget.winfo_rootx(), self.widget.winfo_screenwidth() - self.window.winfo_reqwidth() - 12)
         y = self.widget.winfo_rooty() + self.widget.winfo_height() + 6
+        if y+self.window.winfo_reqheight()>self.widget.winfo_screenheight()-12:
+            y=max(12,self.widget.winfo_rooty()-self.window.winfo_reqheight()-6)
         self.window.geometry(f"+{max(0, x)}+{y}")
 
     def hide(self, _event=None):
@@ -73,8 +88,10 @@ class Tooltip:
             self.widget.after_cancel(self.after_id)
             self.after_id = None
         if self.window is not None:
-            self.window.destroy()
-            self.window = None
+            window,self.window=self.window,None
+            try:
+                if window.winfo_exists():window.destroy()
+            except Exception:pass
 
 
 def icon_image(master, name, color, size=20):
@@ -120,6 +137,14 @@ def icon_image(master, name, color, size=20):
         line([(3, 9), (21, 9)])
         line([(9, 9), (9, 20)])
         line([(3, 14), (21, 14)])
+    elif name == "clean":
+        line([(5, 3), (19, 3), (14, 10), (14, 20), (10, 18), (10, 10), (5, 3)])
+    elif name == "analysis":
+        box((3, 3, 21, 21));line([(3, 9), (21, 9)]);line([(9, 3), (9, 21)]);line([(9, 15), (21, 15)])
+    elif name == "model":
+        for x,y in ((5,6),(18,5),(12,18)):
+            draw.ellipse(((x-2)*4,(y-2)*4,(x+2)*4,(y+2)*4),outline=color,width=6)
+        line([(7,6),(16,5)]);line([(6,8),(11,16)]);line([(17,7),(13,16)])
     elif name == "chart":
         line([(4, 3), (4, 20), (22, 20)])
         line([(8, 16), (8, 11)])

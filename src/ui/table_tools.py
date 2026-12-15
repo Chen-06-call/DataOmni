@@ -85,19 +85,20 @@ class PivotPanel:
         self.app=app;self.table=None;self.source=None
         parent.columnconfigure(0,weight=1);parent.rowconfigure(2,weight=1)
         ttk.Label(parent,text='数据透视表 · 交叉汇总',style='Section.TLabel').grid(row=0,column=0,sticky='w',padx=12,pady=10)
-        controls=ttk.Frame(parent,padding=10);controls.grid(row=1,column=0,sticky='ew')
+        self.parameter_tab=ttk.Frame(app.left_notebook);app.left_notebook.add(self.parameter_tab,text='透视表参数')
+        controls=app._scroll_page(self.parameter_tab)
         self.variables=[tk.StringVar() for _ in range(3)];self.aggregation=tk.StringVar(value='均值');self.combos=[]
         for i,(label,var) in enumerate(zip(['行维度','列维度','聚合指标'],self.variables)):
-            group=ttk.Frame(controls);group.grid(row=0,column=i,sticky='ew',padx=4);controls.columnconfigure(i,weight=1)
+            group=ttk.Frame(controls);group.grid(row=i,column=0,sticky='ew',pady=app.px(6));controls.columnconfigure(0,weight=1)
             ttk.Label(group,text=label).grid(row=0,column=0,sticky='w')
             combo=ttk.Combobox(group,textvariable=var,width=16,state='readonly');combo.grid(row=1,column=0,sticky='ew');self.combos.append(combo)
-        ttk.Combobox(controls,textvariable=self.aggregation,values=list(AGGREGATIONS),state='readonly',width=7).grid(row=0,column=3,rowspan=2,padx=4)
-        buttons=ttk.Frame(controls);buttons.grid(row=2,column=0,columnspan=4,sticky='w',pady=10)
-        self.generate_button=ttk.Button(buttons,text='生成透视表',command=lambda:app.guard(self.generate),style='Primary.TButton');self.generate_button.grid(row=0,column=0)
-        self.export_button=ttk.Button(buttons,text='导出 CSV / Excel',command=lambda:app.guard(self.export));self.export_button.grid(row=0,column=1,padx=8)
-        self.heat_button=ttk.Button(buttons,text='生成热力图',command=lambda:app.guard(self.heatmap));self.heat_button.grid(row=0,column=2)
+        ttk.Combobox(controls,textvariable=self.aggregation,values=list(AGGREGATIONS),state='readonly',width=7).grid(row=3,column=0,sticky='ew',pady=app.px(8))
+        buttons=ttk.Frame(controls);buttons.grid(row=4,column=0,sticky='ew',pady=10);buttons.columnconfigure(0,weight=1)
+        self.generate_button=ttk.Button(buttons,text='生成透视表',command=lambda:app.guard(self.generate),style='Primary.TButton');self.generate_button.grid(row=0,column=0,sticky='ew')
+        self.export_button=ttk.Button(buttons,text='导出 CSV / Excel',command=lambda:app.guard(self.export));self.export_button.grid(row=1,column=0,sticky='ew',pady=4)
+        self.heat_button=ttk.Button(buttons,text='生成热力图',command=lambda:app.guard(self.heatmap));self.heat_button.grid(row=2,column=0,sticky='ew',pady=4)
         self.note=tk.StringVar(value='生成后可查看交叉统计、导出完整透视结果或绘制热力图。')
-        ttk.Label(controls,textvariable=self.note,style='Muted.TLabel',wraplength=app.px(760)).grid(row=3,column=0,columnspan=4,sticky='w')
+        ttk.Label(controls,textvariable=self.note,style='Muted.TLabel',wraplength=app.px(260)).grid(row=5,column=0,sticky='w')
         self.holder=ttk.Frame(parent);self.holder.grid(row=2,column=0,sticky='nsew');self.tree=app._tree(self.holder)
         self.sync()
 

@@ -792,6 +792,17 @@ def run(report: Path) -> int:
                               'region': ['东' if i%3 else '西' for i in range(2505)]})
         app._loaded(large, '1.10.0 fixture'); wait_v110()
         assert app.file_drop.registered
+        # Exercise the frozen native IDataObject/CF_HDROP path, not registration alone.
+        from tests.native_drop_fixture import FileDataObject
+        dropped_path = out / '冻结拖放验证.csv'
+        large.to_csv(dropped_path, index=False, encoding='utf-8-sig')
+        native_drop = FileDataObject(app.file_drop, [dropped_path])
+        assert native_drop.enter() == 1 and '释放以导入' in app.status_var.get()
+        assert native_drop.drop() == 1
+        root.update(); wait_v110()
+        pd.testing.assert_frame_equal(app.session.current, large)
+        result['native_drag_v1130'] = {'CF_HDROP': True, 'hover_hint': True,
+                                       'async_loaded_rows': len(large), 'physical_explorer_drag': False}
         app.preview_range_var.set('全部'); app.preview_navigation.turn(2)
         assert len(app.data_tree.get_children()) == 505
         app.preview_navigation.sort('value'); wait_v110()
@@ -928,6 +939,43 @@ def run(report: Path) -> int:
         result['business_v1120']={'rfm_customers':3,'invalid_dates':1,'no_amount_rf':True,'trend_total':940.,
                                 'report_embedded_images':2,'report_templates':True,'four_themes':True}
         result['checks'].append('1.12.0 / async RFM + RF / time-series resampling / invalid-date skip / CSV-XLSX / configurable DOCX-MD with business images / four themes')
+        # 1.13: UI-only layout/theme transitions keep the existing analysis objects.
+        from src.ui.ui_theme import LAYOUTS
+        current = app.session.current
+        model = app.model_panel.result
+        field_widgets = tuple(app.model_panel.features.buttons)
+        app._sync_controls()
+        assert tuple(app.model_panel.features.buttons) == field_widgets
+        app.chart_title_var.set('未提交配置保留')
+        app.preview_range_var.set('全部')
+        root.update()
+        for layout in LAYOUTS:
+            app.set_layout(layout)
+            for theme in THEMES:
+                app.set_theme(theme)
+                root.update()
+                assert app.session.current is current
+                assert app.model_panel.result is model
+                assert app.chart_title_var.get() == '未提交配置保留'
+                assert len(app.data_tree.get_children()) <= 1000
+        app.set_theme('ibm_light'); app.set_layout('A')
+        app.open_settings()
+        settings = app.settings_frame
+        settings.selected.set('warm_dark'); settings.selected_layout.set('C'); settings.preview()
+        settings.cancel()
+        assert app.theme_key == 'ibm_light' and app.layout_key == 'A'
+        app.select_module('建模'); root.update()
+        assert app.model_panel.start_button.winfo_ismapped()
+        app.select_module('数据'); root.update()
+        assert app.preview_navigation.bar.master is app.preview_data_tab
+        app.toggle_task_panel(); root.update()
+        assert app.task_panel.winfo_ismapped()
+        app.toggle_task_panel()
+        result['workspace_v1130'] = {'layouts': list(LAYOUTS), 'themes': list(THEMES),
+                                    'state_preserved': True, 'preview_transaction': True,
+                                    'model_parameters': True, 'task_center': True,
+                                    'bottom_pager': True, 'field_widgets_reused': True}
+        result['checks'].append('1.13.0 / three layouts x six themes / preserved data-model-config / cancel preview / model parameters / task center / bottom pager')
         app.open_txt()
         app.txt_window.win.destroy()
         app.txt_window = None
@@ -935,6 +983,9 @@ def run(report: Path) -> int:
             root.state("normal")
             root.geometry(geometry)
             root.update()
+            for button in app.module_buttons.values():
+                if button.winfo_ismapped():
+                    assert button.winfo_rootx()+button.winfo_width() <= root.winfo_rootx()+root.winfo_width()
         # 留出一次真实事件循环，确认窗口能够正常启动和关闭。
         root.after(100, root.quit)
         root.mainloop()
