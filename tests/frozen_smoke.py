@@ -458,6 +458,34 @@ def run(report: Path) -> int:
         else:raise AssertionError("empty table was accepted")
         app.database_button.invoke();root.update();dialog=app.database_dialog
         dialog.kind.set("MySQL");root.update()
+        # 1.13.1: actual Tk callbacks + real SQLAlchemy statement, offline server boundary.
+        from unittest.mock import MagicMock
+        dialog.variables['User'].set('offline_reader')
+        assert dialog.database_combo.winfo_class() == 'TCombobox'
+        try:dialog.connect()
+        except DatabaseConnectionError as exc:assert '请先连接数据库并选择 Database' in str(exc)
+        else:raise AssertionError('empty Database accepted')
+        engine=MagicMock()
+        connection=engine.connect.return_value.__enter__.return_value
+        connection.execute.return_value=[('analytics',),('sales',)]
+        with patch.object(DatabaseConnector,'_make_engine',return_value=engine):
+            dialog.server_button.invoke()
+            deadline=time.monotonic()+20
+            while app.busy:
+                root.update();time.sleep(.01);assert time.monotonic()<deadline
+        assert str(connection.execute.call_args.args[0]) == 'SHOW DATABASES'
+        assert tuple(dialog.database_combo['values']) == ('analytics','sales')
+        assert dialog.variables['Database'].get() == 'analytics'
+        dialog.variables['Database'].set('sales')
+        with patch.object(DatabaseConnector,'list_tables',return_value=['offline_orders']):
+            dialog.connect_button.invoke()
+            deadline=time.monotonic()+20
+            while app.busy:
+                root.update();time.sleep(.01);assert time.monotonic()<deadline
+        assert dialog.connector.database == 'sales' and dialog.table.get() == 'offline_orders'
+        result['database_steps_v1131']={'editable_combobox':True,'show_databases':True,
+                                      'selected_schema_tables':True,'empty_database_guidance':True,
+                                      'live_mysql_server':False}
         ImageGrab.grab(window=dialog.win.winfo_id()).save(out / "database-mysql-config.png")
         dialog.kind.set("SQLite");dialog.path.set(str(db_path));dialog.connect_button.invoke()
         deadline=time.monotonic()+20
