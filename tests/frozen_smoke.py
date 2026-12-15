@@ -875,9 +875,20 @@ def run(report: Path) -> int:
         app._loaded(sample,'engineering sample');wait_v110()
         app.open_clean_templates();app.pipeline_window.destroy();app.open_styles();app.style_window.destroy();app.open_sampling();app.sampling_window.destroy()
         app.open_chart_toolbox();app.chart_toolbox.destroy()
-        from src.ui.themed_files import FilePicker,ColorPicker
-        picker=FilePicker(app,'askopenfilename',initialdir=out,filetypes=[('CSV','*.csv')]);picker.filename.set('v1110-train.csv');picker.accept()
-        assert Path(picker.result).is_file()
+        from src.ui.themed_files import ColorPicker
+        from src.ui.file_dialogs import FileDialogHistory,native_file_dialog
+        from src.ui.themed_dialogs import _original as native_dialogs, install as install_dialogs
+        install_dialogs()
+        from tkinter import filedialog
+        native_calls=[]
+        def selected_file(**options):
+            native_calls.append(options);return str(out/'v1110-train.csv')
+        with patch.dict(native_dialogs,{'file_askopenfilename':selected_file}):
+            chosen=filedialog.askopenfilename(parent=root,filetypes=[('CSV','*.csv')])
+            assert Path(chosen).is_file() and native_calls[0]['parent'] is root
+        history=FileDialogHistory(out/'native-dialog-history.json')
+        history.remember('askopenfilename',chosen)
+        assert FileDialogHistory(history.path).initial_directory('askopenfilename')==str(out.resolve())
         color=ColorPicker(app,'#0f62fe');color.value.set('#24a148');color.accept();assert color.result[1]=='#24a148'
         result['engineering_v1110']={'cleaning_template':True,'style_template':True,'sampling':True,'real_split_export':True,'coefficients':True,'permutation':True,'pdp':True,'authenticated_recovery':True,'toolbox':True}
         result['checks'].append('1.11.0 / clean-style templates / replay undo / sampling / coefficients-permutation-PDP / real split CSV-XLSX / recovery / themed toolbox')

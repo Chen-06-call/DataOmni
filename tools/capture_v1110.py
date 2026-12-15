@@ -69,7 +69,7 @@ def main():
             capture('08_sampling_split_export_1440x900.png',app.sampling_window);app.sampling_window.destroy()
             for ext in ('docx','md'):
                 with patch('src.ui.main_gui.filedialog.asksaveasfilename',return_value=str(out/f'engineering_report.{ext}')),patch('src.ui.main_gui.messagebox.showinfo'):
-                    app.export_report();wait()
+                    app.export_report();app.report_apply_button.invoke();wait()
             app.workspace.add_recent(source);app.open_recent();capture('09_recent_files_1440x900.png',app.recent_window);app.recent_window.destroy()
             app.workspace.save(app.workspace.snapshot(app.session,app.recovery_config()));app.start_recovery();capture('10_recovery_prompt_1440x900.png',app.recovery_window);app.recovery_restore_button.invoke();wait()
             assert len(app.session.current)==360
@@ -77,12 +77,11 @@ def main():
             for theme in ('ibm_light','ibm_dark','warm_light','warm_dark'):
                 app.set_theme(theme);root.update();capture(f'11_dialog_{theme}_1440x900.png',app.pipeline_window)
             app.pipeline_window.destroy();app.set_theme('ibm_dark')
-            from src.ui.themed_files import FilePicker,ColorPicker
+            from src.ui.themed_files import ColorPicker
             for theme in ('ibm_light','ibm_dark','warm_light','warm_dark'):
                 app.set_theme(theme)
-                picker=FilePicker(app,'askopenfilename',initialdir=out,title='选择 CSV / Excel',filetypes=[('数据文件','*.csv *.xlsx')])
                 color=ColorPicker(app,'#24a148');color.win.geometry(f'520x330+{root.winfo_rootx()+850}+{root.winfo_rooty()+440}')
-                capture(f'14_file_color_{theme}_1440x900.png',[picker.win,color.win]);color.win.destroy();picker.win.destroy()
+                capture(f'14_color_{theme}_1440x900.png',color.win);color.win.destroy()
             app.set_theme('ibm_dark')
             from src.ui.themed_dialogs import modal
             def dismiss():

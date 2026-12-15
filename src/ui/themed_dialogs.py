@@ -30,8 +30,8 @@ def install():
         def choose(_name=name,**kwargs):
             app=app_for(kwargs.get('parent'))
             if app is None:return _original['file_'+_name](**kwargs)
-            from src.ui.themed_files import FilePicker
-            return FilePicker(app,_name,**kwargs).run()
+            from src.ui.file_dialogs import native_file_dialog
+            return native_file_dialog(app,_name,_original['file_'+_name],**kwargs)
         setattr(filedialog,name,choose)
     if 'askcolor' not in _original:_original['askcolor']=colorchooser.askcolor
     def askcolor(color=None,**kwargs):

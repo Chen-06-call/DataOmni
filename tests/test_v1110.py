@@ -210,18 +210,25 @@ class EngineeringUiTests(unittest.TestCase):
             self.root.after(80,accept);self.assertTrue(modal(a,'确认清洗','将清洗当前数据，是否继续？','askyesno'))
 
     def test_theme_file_open_multi_save_and_color_dialog(self):
-        from src.ui.themed_files import FilePicker,ColorPicker
+        from src.ui.themed_files import ColorPicker
+        from src.ui.themed_dialogs import _original
+        from src.ui.themed_dialogs import install
+        install()
+        from tkinter import filedialog
+        from unittest.mock import Mock
         a=self.app
         source=self.folder/'source.csv';frame().to_csv(source,index=False)
         second=self.folder/'second.csv';frame().to_csv(second,index=False)
         for theme in ('ibm_light','ibm_dark','warm_light','warm_dark'):
             a.set_theme(theme)
-            picker=FilePicker(a,'askopenfilename',initialdir=self.folder,filetypes=[('CSV','*.csv')]);picker.filename.set('source.csv')
-            self.assertEqual(picker.win.cget('background'),a.colors['canvas']);picker.accept();self.assertEqual(picker.result,str(source.resolve()))
+            native=Mock(return_value=str(source.resolve()))
+            with patch.dict(_original,{'file_askopenfilename':native}):
+                self.assertEqual(filedialog.askopenfilename(parent=a.root,initialdir=self.folder,filetypes=[('CSV','*.csv')]),str(source.resolve()))
+            self.assertIs(native.call_args.kwargs['parent'],a.root)
             color=ColorPicker(a,'#0f62fe');self.assertEqual(color.win.cget('background'),a.colors['canvas']);color.value.set('#24a148');color.accept();self.assertEqual(color.result[1],'#24a148')
-        multi=FilePicker(a,'askopenfilenames',initialdir=self.folder,filetypes=[('CSV','*.csv')])
-        multi.tree.selection_set([key for key,p in multi.entries.items() if p in (source,second)]);multi.accept();self.assertEqual(len(multi.result),2)
-        save=FilePicker(a,'asksaveasfilename',initialdir=self.folder,filetypes=[('CSV','*.csv'),('Excel','*.xlsx')],defaultextension='.csv')
-        save.typevar.set('Excel');save.filename.set('exported');save.accept();self.assertTrue(save.result.endswith('.xlsx'))
+        with patch.dict(_original,{'file_askopenfilenames':Mock(return_value=(str(source),str(second)))}):
+            self.assertEqual(len(filedialog.askopenfilenames(parent=a.root,filetypes=[('CSV','*.csv')])),2)
+        with patch.dict(_original,{'file_asksaveasfilename':Mock(return_value=str(self.folder/'exported.xlsx'))}):
+            self.assertTrue(filedialog.asksaveasfilename(parent=a.root,filetypes=[('CSV','*.csv'),('Excel','*.xlsx')],defaultextension='.csv').endswith('.xlsx'))
 
 if __name__=='__main__':unittest.main()
