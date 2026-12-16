@@ -11,7 +11,6 @@ EXTENDED_KINDS = {"grouped_bar", "stacked_bar", "barh", "line", "area", "donut",
                   "pairplot", "radar", "treemap", "kde", "ecdf", "strip", "swarm", "hexbin", "step", "stem"}
 MULTI_KINDS = {"heatmap", "pairplot", "radar"}
 
-
 def generate_extended(frame, kind, x, y, *, size, hue, features, aggregation, palette, color, colors,
                       title, xlabel, ylabel, top_n):
     from src.core.chart_generator import _numeric, _colors

@@ -1,0 +1,235 @@
+{
+  "status": "ok",
+  "frozen": true,
+  "checks": [
+    "no automatic header translator or StarDict database bundled",
+    "bundled sample / CSV / Excel / GBK TXT",
+    "Tk / four themes / preview / clean / undo / quality / log",
+    "five charts / TkAgg / PNG",
+    "manual headers / restore originals / violin / bubble / custom colors / PNG-JPG-SVG",
+    "24 chart types / multifeature checkboxes / disabled fields / custom-restore-undo headers",
+    "five algorithms / metrics / predictions / XLSX",
+    "cluster profile / async Tk button / means-before-MinMax / three closed radar lines / PNG-JPG-SVG-DOCX-MD",
+    "regression-compatible multi-model table / identical split / XLSX-CSV-SVG / precise latest-error statuses",
+    "stacked settings / dictionary-free / theme preview rollback / workbench state retained",
+    "stacked help / retained analysis / inline sample confirmation / asynchronous Iris guide / drawable violin / Chinese 500ms tooltips",
+    "report DOCX template / embedded PNG / model metrics / Markdown relative assets",
+    "Chinese wordcloud / bundled Noto glyphs + jieba dictionary / async UI / frequencies / PNG-SVG-DOCX",
+    "missingno bundled matrix / PNG-JPG-SVG-DOCX / recommendations / atomic adopt / single undo",
+    "2-second single startup check / offline new-version popup / saved notification off / fresh-app badge only",
+    "batch CSV-XLSX / real config + async button / 16x4 concat + missing alignment / 12x5 key outer / positional join / operation log + report",
+    "SQLAlchemy + SQLite readonly / real dialog + 16x3 read / empty-table rejection / file hash / XLSX + log + report / bundled MySQL dialect + RSA (no live server)",
+    "1.1.0 / maximized / split+undo / 60000 CSV / background headers / capped custom preview / Ctrl+F row 60000",
+    "1.2.0 / header drag / context menu / clipboard / selected XLSX from search window",
+    "1.3.0 / three global alignments / four no-Y frequency charts / Top20 status + saved figures",
+    "1.4.0 / four joblib pipelines / feature reorder / decoded labels / async fresh XLSX prediction + workbench / missing and corrupt errors",
+    "1.5.0 / StandardScaler PCA / real async 2D-3D controls / colored Iris / explained variance / PNG-JPG-SVG-DOCX-MD",
+    "1.6.0 / grouped aggregation / async combo scatter-line + twinY + means + Colorbar",
+    "1.6.1 / seven types / box and violin + 150 jitter observations / area / same and dual axes / PNG-JPG-SVG",
+    "1.7.0 / four-panel offline Plotly HTML with embedded JS / real SnowNLP scores and labels / two appended columns / session undo",
+    "1.10.0 / native OLE registered / page >1000 / sort-hide / pivot-heatmap / isolated cancel",
+    "1.10.1 / 3-view async batch / cached switch / optional 2x2 grid / exports and reports / delete and data invalidation",
+    "1.11.0 / clean-style templates / replay undo / sampling / coefficients-permutation-PDP / real split CSV-XLSX / recovery / themed toolbox",
+    "1.12.0 / async RFM + RF / time-series resampling / invalid-date skip / CSV-XLSX / configurable DOCX-MD with business images / four themes",
+    "1.13.0 / three layouts x six themes / preserved data-model-config / cancel preview / model parameters / task center / bottom pager"
+  ],
+  "version": "1.13.1",
+  "cluster_profile": {
+    "clusters": 3,
+    "numeric_features": [
+      "萼片长度",
+      "萼片宽度",
+      "花瓣长度",
+      "花瓣宽度"
+    ],
+    "counts": [
+      53,
+      50,
+      47
+    ],
+    "image": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\草稿\\build\\20261215-232611-317152\\isolated-smoke\\cluster-profile-png\\群体画像雷达图.png",
+    "normalization": "raw cluster means, then per-feature Min-Max"
+  },
+  "wordcloud": {
+    "font": "C:\\Windows\\TEMP\\_MEI000049982\\assets\\fonts\\NotoSansSC-Regular.ttf",
+    "unique_words": 80,
+    "image": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\草稿\\build\\20261215-232611-317152\\isolated-smoke\\frozen-wordcloud.png",
+    "system_fonts_required": false
+  },
+  "missing_diagnosis": {
+    "missingno": "0.5.2",
+    "rows": 150,
+    "source_missing": 177,
+    "after_adopt_missing": 0
+  },
+  "startup_notifications": {
+    "delay_ms": 2000,
+    "one_check_each_start": true,
+    "popup_when_enabled": true,
+    "popup_when_disabled": false,
+    "fixture_version": "1.1.0",
+    "network_used": false
+  },
+  "batch_import": {
+    "concat_shape": [
+      16,
+      4
+    ],
+    "key_shape": [
+      12,
+      5
+    ],
+    "index_shape": [
+      8,
+      6
+    ],
+    "full_key_range_preserved": true,
+    "files_unmodified": true
+  },
+  "database_steps_v1131": {
+    "editable_combobox": true,
+    "show_databases": true,
+    "selected_schema_tables": true,
+    "empty_database_guidance": true,
+    "live_mysql_server": false
+  },
+  "database_import": {
+    "sqlite_rows": 16,
+    "sqlite_columns": 3,
+    "file_unchanged": true,
+    "sqlalchemy": "2.1.10",
+    "pymysql": "1.2.4",
+    "mysql_driver_loaded": true,
+    "rsa_key_generated": true,
+    "mysql_live_server": false
+  },
+  "performance_v110": {
+    "rows": 60000,
+    "preview_cap": 1000,
+    "custom_rows": 67,
+    "last_row_search": 60000,
+    "default_maximized": true,
+    "split_undo": true,
+    "background_headers": true
+  },
+  "preview_interactions_v120": {
+    "drag_pixels": 90,
+    "raw_cell": "59999",
+    "selected_export_rows": 1,
+    "search_source_position": 59999,
+    "selectmode": "extended"
+  },
+  "frequency_alignment_v130": {
+    "alignment_modes": 3,
+    "four_frequency_charts": true,
+    "top20_categories": 20,
+    "total_categories": 60
+  },
+  "offline_prediction_v140": {
+    "four_algorithms_rows": [
+      9,
+      9,
+      9,
+      9
+    ],
+    "ui_loaded_rows": 8,
+    "missing_feature_error": true,
+    "corrupt_file_error": true
+  },
+  "pca_v150": {
+    "cumulative_variance": {
+      "2": 0.9580097536148194,
+      "3": 0.9948480731910934
+    },
+    "colored_groups": 3,
+    "exports": "PNG/JPG/SVG/DOCX/MD",
+    "async_ui": true
+  },
+  "composite_v160": {
+    "combo_axes": 3,
+    "colorbar": true,
+    "mean_lines": 2,
+    "async_ui": true
+  },
+  "mixed_v161": {
+    "types": 7,
+    "jitter_points": 150,
+    "box_violin_area": true,
+    "same_and_dual_axes": true
+  },
+  "dashboard_sentiment_v170": {
+    "html_bytes": 4877883,
+    "html_embeds_plotly": true,
+    "sentiment_rows": 3,
+    "sentiment_counts": {
+      "正向": 1,
+      "中性": 1,
+      "负向": 1
+    },
+    "undo_restores_source": true,
+    "snownlp_model_bundled": true,
+    "real_dashboard_button_browser_open": true,
+    "real_sentiment_button": true
+  },
+  "silent_update_v180": {
+    "download_stream": true,
+    "nsis_script": true,
+    "progress_and_cancel": true,
+    "external_install_executed": false
+  },
+  "native_drag_v1130": {
+    "CF_HDROP": true,
+    "hover_hint": true,
+    "async_loaded_rows": 2505,
+    "physical_explorer_drag": false
+  },
+  "multi_views_v1101": {
+    "independent": 3,
+    "grid": "2x2",
+    "same_figure_switch": true,
+    "exports": "PNG/JPG/SVG/DOCX/MD",
+    "invalidation": true,
+    "real_clipboard": true
+  },
+  "engineering_v1110": {
+    "cleaning_template": true,
+    "style_template": true,
+    "sampling": true,
+    "real_split_export": true,
+    "coefficients": true,
+    "permutation": true,
+    "pdp": true,
+    "authenticated_recovery": true,
+    "toolbox": true
+  },
+  "business_v1120": {
+    "rfm_customers": 3,
+    "invalid_dates": 1,
+    "no_amount_rf": true,
+    "trend_total": 940.0,
+    "report_embedded_images": 2,
+    "report_templates": true,
+    "four_themes": true
+  },
+  "workspace_v1130": {
+    "layouts": [
+      "A",
+      "B",
+      "C"
+    ],
+    "themes": [
+      "ibm_light",
+      "mist_blue",
+      "warm_light",
+      "iris_white",
+      "ibm_dark",
+      "warm_dark"
+    ],
+    "state_preserved": true,
+    "preview_transaction": true,
+    "model_parameters": true,
+    "task_center": true,
+    "bottom_pager": true,
+    "field_widgets_reused": true
+  }
+}

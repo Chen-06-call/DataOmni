@@ -1,0 +1,126 @@
+{
+  "version": "1.13.1",
+  "artifacts": [
+    {
+      "name": "DataOmni-Setup.exe",
+      "bytes": 142689309,
+      "sha256": "9290ee64abf36771b46921809ea2d90f4440db29c14362f8b56f769a3b5f7e5b"
+    },
+    {
+      "name": "DataOmni.exe",
+      "bytes": 143985018,
+      "sha256": "bbf8b0426f10edccc04c6540d8e335bb6e9959afccba0bb315dd5eb41b0a8ee3"
+    },
+    {
+      "name": "DataOmni.exe.sha256",
+      "bytes": 80,
+      "sha256": "dcf1d7e640c106e306800811f39220816f3679f595b0362eb80e4229737214c9"
+    },
+    {
+      "name": "update.json",
+      "bytes": 344,
+      "sha256": "283a27fd39bd5a885761fd70da20b78c727c9d4b92d6d4270d8141d8b3732449"
+    }
+  ],
+  "baseline_bytes": {
+    "DataOmni.exe": 143980522,
+    "DataOmni-Setup.exe": 142688670
+  },
+  "byte_change": {
+    "DataOmni.exe": 4496,
+    "DataOmni-Setup.exe": 639
+  },
+  "core_modules_unchanged": 22,
+  "existing_test_files_unchanged": 38,
+  "tests": 456,
+  "test_seconds": 771.387,
+  "frozen_report": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\草稿\\build\\20261215-232611-317152\\isolated-smoke\\frozen-smoke.json",
+  "frozen_status": "ok",
+  "database_steps_v1131": {
+    "editable_combobox": true,
+    "show_databases": true,
+    "selected_schema_tables": true,
+    "empty_database_guidance": true,
+    "live_mysql_server": false
+  },
+  "screenshots": {
+    "version": "1.13.1",
+    "screenshots": [
+      "01_mysql_two_steps.png",
+      "02_mysql_database_dropdown.png",
+      "03_mysql_selected_database_tables.png",
+      "04_choose_database_guidance.png",
+      "05_authentication_guidance.png",
+      "dialog_A_ibm_light.png",
+      "dialog_A_mist_blue.png",
+      "dialog_A_warm_light.png",
+      "dialog_A_iris_white.png",
+      "dialog_A_ibm_dark.png",
+      "dialog_A_warm_dark.png",
+      "dialog_B_ibm_light.png",
+      "dialog_B_mist_blue.png",
+      "dialog_B_warm_light.png",
+      "dialog_B_iris_white.png",
+      "dialog_B_ibm_dark.png",
+      "dialog_B_warm_dark.png",
+      "dialog_C_ibm_light.png",
+      "dialog_C_mist_blue.png",
+      "dialog_C_warm_light.png",
+      "dialog_C_iris_white.png",
+      "dialog_C_ibm_dark.png",
+      "dialog_C_warm_dark.png",
+      "06_sqlite_tables.png",
+      "07_sqlite_imported_1440x900.png",
+      "dpi_mysql_100.png",
+      "dpi_mysql_125.png",
+      "dpi_mysql_150.png",
+      "dpi_mysql_200.png"
+    ],
+    "callback_errors": [],
+    "dpi": [
+      {
+        "scale": 1,
+        "dialog_size": [
+          640,
+          720
+        ],
+        "key_controls_fit": true
+      },
+      {
+        "scale": 1.25,
+        "dialog_size": [
+          800,
+          900
+        ],
+        "key_controls_fit": true
+      },
+      {
+        "scale": 1.5,
+        "dialog_size": [
+          960,
+          1080
+        ],
+        "key_controls_fit": true
+      },
+      {
+        "scale": 2,
+        "dialog_size": [
+          1280,
+          1440
+        ],
+        "key_controls_fit": true
+      }
+    ],
+    "mysql_live_connection": false,
+    "mysql_method": "offline SQLAlchemy engine response; actual SHOW DATABASES statement and Tk callbacks",
+    "sqlite_rows": 16,
+    "sqlite_columns": 3,
+    "sqlite_file_unchanged": true,
+    "dpi_method": "application ui_scale and Tk scaling; Windows display settings unchanged"
+  },
+  "limits": [
+    "MySQL uses offline SQLAlchemy response fixtures, not a live server",
+    "DPI uses app/Tk scaling without changing Windows display settings",
+    "Frozen EXE runs with isolated user configuration/system-only PATH on this machine, not a new VM"
+  ]
+}

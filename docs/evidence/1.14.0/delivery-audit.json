@@ -1,0 +1,147 @@
+{
+  "version": "1.14.0",
+  "date": "2026-12-16",
+  "tests": {
+    "new_tests": 35,
+    "seconds": 64.073,
+    "result": "ok",
+    "historical_456_tests": "NOT RUN: source deleted by user during previous cleanup; no replacement count claimed"
+  },
+  "frozen_report": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\草稿\\build\\20261216-152804-214047\\isolated-smoke\\frozen-smoke.json",
+  "frozen_exit_code": 0,
+  "frozen_checks": [
+    "All legacy chart branches, combo, offline wordcloud font and PNG export",
+    "Four new multifeature/evaluation chart branches, PNG/JPG/SVG",
+    "Five model algorithms, offline save/load/predict, retained elbow and dual axes",
+    "Word/Markdown with four charts, CSV/Excel, actual readonly SQLite import",
+    "Offline Plotly.js and multifeature HTML dashboard",
+    "Frozen UI: maximized, 3x6 matrix, 4-view batch+grid, Figure identity, model cache copy/report, cancel, pagination >1000, Ctrl+F, OLE registration, database dialog"
+  ],
+  "release": [
+    {
+      "name": "DataOmni-Setup.exe",
+      "bytes": 142672041,
+      "sha256": "70f0a92521c4aa181d43f60bc1c60506926413e54fd3cb11d0e9eb4349b255f7"
+    },
+    {
+      "name": "DataOmni.exe",
+      "bytes": 143965947,
+      "sha256": "ca458a45d6ac0b3017f327f5f817868c9bf42fbb27001bd437e453060eb1bde9"
+    },
+    {
+      "name": "DataOmni.exe.sha256",
+      "bytes": 80,
+      "sha256": "165b0566d39de1ce92eb6257f0477cf81791c852bfd473b89d79cd055b4728df"
+    },
+    {
+      "name": "update.json",
+      "bytes": 302,
+      "sha256": "63ff4ca874a7f54c7448554c0e19fd54a0a838c10b31a1ff0ded7991c243d422"
+    }
+  ],
+  "baseline": {
+    "DataOmni-Setup.exe": {
+      "bytes": 142689309,
+      "sha256": "9290ee64abf36771b46921809ea2d90f4440db29c14362f8b56f769a3b5f7e5b"
+    },
+    "DataOmni.exe": {
+      "bytes": 143985018,
+      "sha256": "bbf8b0426f10edccc04c6540d8e335bb6e9959afccba0bb315dd5eb41b0a8ee3"
+    },
+    "DataOmni.exe.sha256": {
+      "bytes": 80,
+      "sha256": "dcf1d7e640c106e306800811f39220816f3679f595b0362eb80e4229737214c9"
+    },
+    "update.json": {
+      "bytes": 344,
+      "sha256": "283a27fd39bd5a885761fd70da20b78c727c9d4b92d6d4270d8141d8b3732449"
+    }
+  },
+  "bytes_change": {
+    "DataOmni.exe": -19071,
+    "DataOmni-Setup.exe": -17268
+  },
+  "previous_release_backup": "D:\\Class\\PythonDataAnalysisAndVisualization\\DataOmni\\草稿\\回收站\\release-20261216-153350-386686",
+  "screenshots": {
+    "dimensions": [
+      1440,
+      900
+    ],
+    "screenshots": [
+      "01_grouped_box_1440x900.png",
+      "02_facet_hist_1440x900.png",
+      "04_multi_y_1440x900.png",
+      "05_multiview_1440x900.png",
+      "06_grid_1440x900.png",
+      "03_kmeans_dual_1440x900.png",
+      "07_model_cached_1440x900.png"
+    ],
+    "errors": [],
+    "method": "actual Tk callbacks; isolated preferences; public Iris dataset"
+  },
+  "source_sha256": {
+    "src\\paths.py": "b2c7f6c4f2c5dbaee8c9d81a05f46614660eb134a9078a97252cf86dbb446f44",
+    "src\\release_check.py": "b12349c2e97b9f73c05402c1c8f12321522c4a151a845329e9eee3768d8c3b00",
+    "src\\version.py": "54a090b64c18b439ac58f91fae5b9e04c0eee5262e76eb6a3dc45ceb382b06b7",
+    "src\\__init__.py": "a102ecac37846bf876fc5dbfce5c8d1b30c218f568b3cce1da8b1e72161632c7",
+    "src\\core\\advanced_science.py": "69ac013823bbea9477c19678bc7ef225e76f4ac0e7c83141507a63da0d127e30",
+    "src\\core\\business_analysis.py": "7a8ccc2f79e059218d66cbedce3713596aedd34ad120250bc02301a408e5958f",
+    "src\\core\\chart_generator.py": "c5404e5caefb1ab40d09408d01a401798605e5bf570c6deff30b782f9ab0fafa",
+    "src\\core\\composite_charts.py": "097a75cdbd76eb78562d0913c8d24a9efe9180ba8d5b2659154140d86750a706",
+    "src\\core\\data_cleaner.py": "f1b2dbf08fc56fc711e1238cf77a9ec59ccd3013f6e1d426318b5dd13737271d",
+    "src\\core\\data_session.py": "ec80577eb953f97ceed7735012c8ac30e6e0203d78c1f17e42c151121c590e64",
+    "src\\core\\db_connector.py": "042b4aedbdeed2ad6b3849934c2c0df8a8b41e3e16082de56af2b8b4b5e91956",
+    "src\\core\\extended_charts.py": "f5b13e95659925c964d6a17cb81d97187c7e8c0535debec37701bacf8044fedf",
+    "src\\core\\file_converter.py": "57f2231ed487617b6330adc7a1ab125c6ebeb00480cc9276cda83249bab082ef",
+    "src\\core\\interactive_dashboard.py": "59fdc15e2fc4ecda4795c8c05d7cd8f4569c016fd0b761113dfb1dae69f0d2e2",
+    "src\\core\\lazy_import.py": "cc1fadec9552fdb1ac1402e0b476dfd401d3679e9b3e47f8134f2a22b52181e5",
+    "src\\core\\model_trainer.py": "1ad6ae1f5915c6636b71a1a68bb009b0e9fa6a59d40a7e945b4576177371c90f",
+    "src\\core\\multifeature_charts.py": "02a977ecf0ebf5c8351277a13c51b861b4268972c44b62f6166889af550bf2b3",
+    "src\\core\\multi_views.py": "9b6dc4d956018128e016c32243b11f075fc2f38f55d8cdb15b152c5fd073d958",
+    "src\\core\\optimization_support.py": "3b169e22b39ee2122090e246fa67abe0d47e39a658b885509e0e450a89e7c445",
+    "src\\core\\report_exporter.py": "4f1e9ae49a8e4c7245654af1cc20f5711b17f597615d95a35c3710f35e8419d4",
+    "src\\core\\sampling.py": "6070a15fa382d45b471fefac6904c486bdf4bb8e01e864faf1a9f7b1c6b6d85e",
+    "src\\core\\table_analysis.py": "8ebd14b001dd7104a9831e43907670ed2569e7675968fcf52e15c90842dcbeae",
+    "src\\core\\text_analysis.py": "bf6dc896c9390e228a8989ece1f69a8732be8be2810fa119339652e7bfc2326b",
+    "src\\core\\updater.py": "aa9822421ca825ff172a23bf529b6b78c01121b14a68d8a73fa8a9f15b960730",
+    "src\\core\\user_workspace.py": "5faabd37bf406f677d36adec988a74b2a84649d78f0e6978c1a6d43074773f40",
+    "src\\core\\workflow_templates.py": "a1b2fd83f3abd168148dcd5f401cad419244f5a0f06c3f26483f00605e44a939",
+    "src\\core\\__init__.py": "a102ecac37846bf876fc5dbfce5c8d1b30c218f568b3cce1da8b1e72161632c7",
+    "src\\ui\\advanced_algorithms.py": "c0080cea1b3dd19c8204c5fff5eaa9c1b460099288b3760f740c50b355404e6f",
+    "src\\ui\\background_jobs.py": "7e7f1b34225c1f962a77aa7196953954d461f49ba2fc2c76c243ab4aba63dd55",
+    "src\\ui\\batch_import_dialog.py": "92c9a32f59761c29761c467cb12861f8c6441d39bbb0989459b4671e76d4376a",
+    "src\\ui\\chart_fields.py": "3316d948557402a8557cad67527fb8e728d4f37ac0220b69e9163c7245e113db",
+    "src\\ui\\composite_dialog.py": "bd78294fca89cec5151290e7d40f93f9fd1262f93cd357b54bf60a80fd48341e",
+    "src\\ui\\database_dialog.py": "1306f3ca9b4f76f88885e635848e3671387bf026d24550b9f6589b9e0873cd7a",
+    "src\\ui\\data_preview.py": "be47311fc1c8fd643a56ec69e57d84cac496bdf20a419680d8ee339fe52f219f",
+    "src\\ui\\engineering_tools.py": "f89c40e3d2c728f67159746ce5673f87069392c8e1a2daa0e53e11bac616e886",
+    "src\\ui\\field_selectors.py": "2876d3511b2a7ca39877052de7322b0afe0a1d4c8c2190b6f38d1df567f68e8c",
+    "src\\ui\\file_dialogs.py": "f3d65bfb61c4e1693a01e1151f3542c883ad649109d97bc7a5fb3f8264e0a3c8",
+    "src\\ui\\file_drop.py": "0c2b800923a423f176c703cd9547258b7af9e3b51a85663c90866dd1daf52e25",
+    "src\\ui\\friendly_errors.py": "1ae8ffa7d5f7b16ce37a580439b152928f4b943cbf8ae1237d73a1f9dc3f9b04",
+    "src\\ui\\help_frame.py": "72432b74f9f4ae149b859808fb9892bedfcd4419b86efc2f5031b2f7433f7d8e",
+    "src\\ui\\lazy_canvas.py": "1eab512e1c70d82056c2e949d73954140849c7344b41fb50324e340504254c1e",
+    "src\\ui\\main_gui.py": "607db26e1cae3c236538430ef0830c640e24fbef176a7775397ba47abf2fce12",
+    "src\\ui\\missing_gui.py": "46be417c8c2b310c0228a937c78e9c7f6bbb15065a0f6c427f58041018e6346f",
+    "src\\ui\\model_gui.py": "3f6bcf9b01267c2b671723fd2d5f3e316ccba8e2c3c832b452d7ee7baeade9ac",
+    "src\\ui\\multi_view_panel.py": "9cc42878e8ea2fee14f693d42a892b482df13fbfc08ab4a4be62a31ea93ad673",
+    "src\\ui\\pca_dialog.py": "7481d5fe3fcf9c8f74bf2539706a954b01813503700a83937481962ec879e489",
+    "src\\ui\\preview_navigation.py": "096aae1f8d75b99164775737af5560a9bd45150e03458dfdf4dc9e21b6488d03",
+    "src\\ui\\settings_frame.py": "f7f9b4626f1b0b1ca881665b1006014d158d3b2677f9d8cb87c6609e4980453c",
+    "src\\ui\\table_tools.py": "48200fb1545ef860eaf0a0698b33a6f95cdd6429b5d949d4be55501c59ea85ac",
+    "src\\ui\\themed_dialogs.py": "5499cc72423b64f3b25ec7d6c2e9a171b00d03adfd8f37b9bcc2416dbed6dafc",
+    "src\\ui\\themed_files.py": "7da91f3281d76e49eea3a5fdac61a3e69f502dbb5a21d6adba226390ba297fa8",
+    "src\\ui\\ui_theme.py": "84ae212bc96e1a3bbd6a0e24d46e2da53bb99b514abdead20b131fa51fc5fd3d",
+    "src\\ui\\ui_widgets.py": "b48c433a4ed16856c53ade0c2148ab6e8359ffef2796fc51170c41f0b2381241",
+    "src\\ui\\workbench_shell.py": "3d4baf4f277708935847511847bb88b8856c63a08354fd3bacb273b72df3fba0",
+    "src\\ui\\__init__.py": "a102ecac37846bf876fc5dbfce5c8d1b30c218f568b3cce1da8b1e72161632c7",
+    "build.py": "4576c8b082166db5166ff42283526e70d5a75a5c1d10a03a1b2ae539738e03bd"
+  },
+  "limitations": [
+    "Original 456-test source unavailable",
+    "No new clean Windows VM; frozen environment isolated PATH/APPDATA on this machine",
+    "K-Means silhouette sampled at most 2000 observations",
+    "Composition embeds raster tiles in SVG; individual charts remain vector",
+    "Histogram/box use raw observations; bar/line aggregate; histograms require facet mode"
+  ]
+}

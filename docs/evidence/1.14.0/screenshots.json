@@ -1,0 +1,17 @@
+{
+  "dimensions": [
+    1440,
+    900
+  ],
+  "screenshots": [
+    "01_grouped_box_1440x900.png",
+    "02_facet_hist_1440x900.png",
+    "04_multi_y_1440x900.png",
+    "05_multiview_1440x900.png",
+    "06_grid_1440x900.png",
+    "03_kmeans_dual_1440x900.png",
+    "07_model_cached_1440x900.png"
+  ],
+  "errors": [],
+  "method": "actual Tk callbacks; isolated preferences; public Iris dataset"
+}

@@ -1,0 +1,3 @@
+New tests: 35 passed in 64.073 seconds.
+Frozen EXE: status=ok, exit=0.
+Historical 456 tests: unavailable after user deletion; NOT rerun.

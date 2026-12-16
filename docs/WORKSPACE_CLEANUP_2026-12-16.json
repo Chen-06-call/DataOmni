@@ -1,0 +1,45 @@
+{
+  "date": "2026-12-16",
+  "status": "complete",
+  "active_test_directory_removed": true,
+  "draft_directory_removed": true,
+  "probe_scripts_removed": true,
+  "tools_retained": [
+    "build_hooks"
+  ],
+  "protected_files_unchanged": 35,
+  "exe_sha256": "bbf8b0426f10edccc04c6540d8e335bb6e9959afccba0bb315dd5eb41b0a8ee3",
+  "archive": "回收站/cleanup-20261216-final",
+  "preserved": [
+    "src",
+    "assets",
+    "docs",
+    "release",
+    ".venv",
+    "requirements.txt",
+    "requirements-lock.txt",
+    "requirements-build.txt",
+    "build.py",
+    "installer.nsi",
+    "start_dataomni.bat",
+    ".gitignore"
+  ],
+  "changes_for_removal": [
+    "src/ui/main_gui.py: removed development self-test CLI branch",
+    "build.py: removed deleted-test dependency; retained release integrity validation",
+    "docs/README.md: current directory and build instructions",
+    "docs/RELEASE_DELIVERY_1.13.1.md: latest evidence links"
+  ],
+  "verification": {
+    "source_ui_initialization_and_close": "ok",
+    "release_manifest_version_and_sha256": "ok",
+    "tests_reexecuted": false,
+    "release_rebuilt": false,
+    "permissions_changed": false
+  },
+  "recovery_backups": [
+    "回收站/cleanup-20261216-final/清理前配置/build.py",
+    "回收站/cleanup-20261216-final/清理前配置/src/ui/main_gui.py"
+  ],
+  "remaining_blocked_items": []
+}

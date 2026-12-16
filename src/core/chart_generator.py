@@ -20,6 +20,8 @@ CHART_TYPES = {"饼图": "pie", "柱状图": "bar", "直方图": "hist", "箱线
                "密度图": "kde", "累积分布图": "ecdf", "抖动散点图": "strip", "蜂群图": "swarm",
                "六边形密度图": "hexbin", "阶梯图": "step", "茎状图": "stem", "词云图 (Word Cloud)": "wordcloud",
                "组合叠加图": "combo"}
+CHART_TYPES.update({"多特征分组箱线图": "multi_box", "多特征分面直方图": "multi_hist", "多 Y 指标分面图": "multi_y"})
+CHART_TYPES["K-Means 双轴评估图"] = "kmeans_eval"
 
 
 def _category_frequency(frame, column):
@@ -247,7 +249,9 @@ def _generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None
                    size: str | None = None, hue: str | None = None,
                    features=None, aggregation=None, max_words=200, background_color="white",
                    primary=None, secondary=None, dual_y=True, mean_line=False,
-                   data_labels=True) -> Figure:
+                   data_labels=True, facet_layout="自动", share_x=False, share_y=False,
+                   bins="auto", alpha=.45, multi_mode="facet", metric_kind="bar",
+                   k_max=10, random_state=42, cancelled=lambda:False, progress=lambda *a:None) -> Figure:
     kind = CHART_TYPES.get(kind, kind)
     if kind not in CHART_TYPES.values():
         raise ValueError("不支持的图表类型。")
@@ -256,6 +260,21 @@ def _generate_chart(frame: pd.DataFrame, kind: str, x: str, y: str | None = None
             raise ValueError("请配置主图/副图的图表类型与字段。")
         return generate_combo_chart(frame, primary, secondary, dual_y=dual_y, mean_line=mean_line,
                                     title=title, palette=palette, colors=colors)
+    if kind == "kmeans_eval":
+        from src.core.model_trainer import evaluate_kmeans
+        from src.core.multifeature_charts import plot_kmeans_evaluation
+        table = evaluate_kmeans(frame, features, max_k=k_max, random_state=random_state,
+                                cancelled=cancelled, progress=progress)
+        with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+            return plot_kmeans_evaluation(table, palette=palette, colors=colors, title=title)
+    if kind in {"multi_box", "multi_hist", "multi_y"}:
+        from src.core.multifeature_charts import generate_multifeature
+        with rc_context({"font.family": _font(), "axes.unicode_minus": False}):
+            return generate_multifeature(frame, kind, features or [], x if kind=="multi_y" else hue,
+                       aggregation=normalize_aggregation(aggregation) if aggregation else "mean",
+                       palette=palette, colors=colors, color=color, title=title, xlabel=xlabel, ylabel=ylabel,
+                       facet_layout=facet_layout, share_x=share_x, share_y=share_y, bins=bins, alpha=alpha,
+                       multi_mode=multi_mode, metric_kind=metric_kind, cancelled=cancelled, progress=progress)
     if aggregation is not None:
         aggregation = normalize_aggregation(aggregation)
     if kind == "wordcloud":

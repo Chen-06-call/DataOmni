@@ -206,6 +206,9 @@ class ModelPanel:
         self.figure_combo = ttk.Combobox(result_head, textvariable=self.figure_var, values=[], state="readonly", width=16)
         inline(self.figure_combo)
         self.figure_combo.bind("<<ComboboxSelected>>", lambda _event: self._show_figure())
+        self.cache_figure_button = ttk.Button(result_head,text="缓存当前模型图",command=lambda:self.app.guard(self.cache_current_figure),style="Compact.TButton")
+        inline(self.cache_figure_button,padx=4)
+        self.app.add_tooltip(self.cache_figure_button,"复制当前模型图到可视化多视图缓存，支持切换、拼图、导出与固定加入报告")
         metric_holder = ttk.Frame(right, height=px(150))
         self.metric_holder = metric_holder
         stack(metric_holder)
@@ -405,6 +408,7 @@ class ModelPanel:
         result_state = "normal" if self.result is not None and not busy else "disabled"
         for widget in (self.export_metric_button, self.export_prediction_button, self.save_figures_button):
             widget.configure(state=result_state)
+        self.cache_figure_button.configure(state=result_state)
         self.figure_combo.configure(state="readonly" if self.result and not busy else "disabled")
         self.format_combo.configure(state="readonly" if self.result and not busy else "disabled")
         profile_ready = (self.result is not None and self.result.task == "聚类" and self.result.algorithm == "K-Means"
@@ -457,7 +461,7 @@ class ModelPanel:
                 return trainer.train_regression(snapshot, target, features, algorithm, ratio,seed)
             if task == "分类":
                 return trainer.train_classification(snapshot, target, features, algorithm, ratio,seed)
-            return trainer.train_clustering(snapshot, features, k,seed)
+            return trainer.train_clustering(snapshot, features, k,seed,cancelled=self.app.job_cancelled,progress=self.app.job_progress)
         self._clear_result()
         self.note_var.set("正在按相同测试集逐个训练，请稍候。" if comparison else "模型训练中，结果生成后会显示在右侧。")
         self.app.run_job("多模型对比" if comparison else "智能建模", work, self._show_result,
@@ -505,6 +509,22 @@ class ModelPanel:
         ttk.Button(p,text='导出真实训练集 / 测试集',command=lambda:self.app.guard(lambda:self.app.export_model_split(win))).grid(row=5,column=0,sticky='w',pady=10)
         row=ttk.Frame(p);row.grid(row=6,column=0,sticky='w');ttk.Label(row,text='下次训练使用随机种子').pack(side='left');ttk.Entry(row,textvariable=self.seed_var,width=10).pack(side='left',padx=8)
         self.app._apply_native_theme(win)
+
+    def cache_current_figure(self):
+        if self.result is None or self.figure is None:
+            raise ValueError("请先完成模型训练并选择一张评估图。")
+        from copy import deepcopy
+        from src.core.multi_views import ViewResult, MAX_BATCH_VIEWS
+        controller=self.app.multi_views
+        if len(controller.views)>=MAX_BATCH_VIEWS:
+            raise ValueError("缓存最多保留 8 张视图，请先删除不需要的视图。")
+        name=f"{self.result.algorithm} · {self.figure_var.get()}"
+        figure=deepcopy(self.figure);FigureCanvasAgg(figure);figure.dataomni_cached_view=True
+        figure.dataomni_report_name=name
+        controller.source=self.app.session.current
+        controller.views.append(ViewResult(name,figure,{'kind':'model_snapshot'},True))
+        controller.show(len(controller.views)-1)
+        self.app.status_var.set("模型图已复制到多视图缓存，并固定加入报告。")
 
     def generate_cluster_profile(self):
         result = self.result

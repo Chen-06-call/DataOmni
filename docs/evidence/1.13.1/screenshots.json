@@ -1,0 +1,75 @@
+{
+  "version": "1.13.1",
+  "screenshots": [
+    "01_mysql_two_steps.png",
+    "02_mysql_database_dropdown.png",
+    "03_mysql_selected_database_tables.png",
+    "04_choose_database_guidance.png",
+    "05_authentication_guidance.png",
+    "dialog_A_ibm_light.png",
+    "dialog_A_mist_blue.png",
+    "dialog_A_warm_light.png",
+    "dialog_A_iris_white.png",
+    "dialog_A_ibm_dark.png",
+    "dialog_A_warm_dark.png",
+    "dialog_B_ibm_light.png",
+    "dialog_B_mist_blue.png",
+    "dialog_B_warm_light.png",
+    "dialog_B_iris_white.png",
+    "dialog_B_ibm_dark.png",
+    "dialog_B_warm_dark.png",
+    "dialog_C_ibm_light.png",
+    "dialog_C_mist_blue.png",
+    "dialog_C_warm_light.png",
+    "dialog_C_iris_white.png",
+    "dialog_C_ibm_dark.png",
+    "dialog_C_warm_dark.png",
+    "06_sqlite_tables.png",
+    "07_sqlite_imported_1440x900.png",
+    "dpi_mysql_100.png",
+    "dpi_mysql_125.png",
+    "dpi_mysql_150.png",
+    "dpi_mysql_200.png"
+  ],
+  "callback_errors": [],
+  "dpi": [
+    {
+      "scale": 1,
+      "dialog_size": [
+        640,
+        720
+      ],
+      "key_controls_fit": true
+    },
+    {
+      "scale": 1.25,
+      "dialog_size": [
+        800,
+        900
+      ],
+      "key_controls_fit": true
+    },
+    {
+      "scale": 1.5,
+      "dialog_size": [
+        960,
+        1080
+      ],
+      "key_controls_fit": true
+    },
+    {
+      "scale": 2,
+      "dialog_size": [
+        1280,
+        1440
+      ],
+      "key_controls_fit": true
+    }
+  ],
+  "mysql_live_connection": false,
+  "mysql_method": "offline SQLAlchemy engine response; actual SHOW DATABASES statement and Tk callbacks",
+  "sqlite_rows": 16,
+  "sqlite_columns": 3,
+  "sqlite_file_unchanged": true,
+  "dpi_method": "application ui_scale and Tk scaling; Windows display settings unchanged"
+}

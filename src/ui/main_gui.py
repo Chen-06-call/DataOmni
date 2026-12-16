@@ -10,7 +10,7 @@ if __package__ in (None, ""):
 # 在 Tk 以及绘图库创建任何窗口前声明 DPI 感知，源码和冻结入口使用同一路径。
 from src.ui.ui_widgets import enable_windows_dpi, Tooltip, icon_image, stack, inline, chart_toolbar, table_column_guides
 from src.ui.field_selectors import CheckFieldList, FieldPicker
-from src.ui.chart_fields import Y_KINDS, OPTIONAL_Y, HUE_KINDS, field_reasons
+from src.ui.chart_fields import Y_KINDS, OPTIONAL_Y, HUE_KINDS, SPECIAL_MULTI, field_reasons
 from src.core.extended_charts import MULTI_KINDS
 enable_windows_dpi()
 
@@ -405,6 +405,8 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
             axis.tick_params(colors=c["ink"])
             axis.xaxis.label.set_color(c["ink"])
             axis.yaxis.label.set_color(c["ink"])
+            if hasattr(axis,"dataomni_y_color"):
+                axis.yaxis.label.set_color(axis.dataomni_y_color);axis.tick_params(axis="y",colors=axis.dataomni_y_color)
             if getattr(axis, "name", "") == "3d":
                 axis.zaxis.label.set_color(c["ink"])
                 for pane_axis in (axis.xaxis, axis.yaxis, axis.zaxis):
@@ -763,6 +765,27 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
         self.viz_clear_button.grid(row=1, column=1, sticky="ew", padx=(3, 0), pady=(4, 4))
         self.viz_features = CheckFieldList(self.multi_options, self, height=145, command=self._schedule_chart_preview)
         stack(self.viz_features)
+        self.facet_options = ttk.LabelFrame(viz_page, text="多特征统计设置", padding=8)
+        stack(self.facet_options, pady=4)
+        self.facet_layout_var=tk.StringVar(value="自动")
+        self.facet_bins_var=tk.StringVar(value="auto");self.facet_alpha_var=tk.StringVar(value="0.45")
+        self.facet_share_x_var=tk.BooleanVar(value=False);self.facet_share_y_var=tk.BooleanVar(value=False)
+        self.multi_mode_var=tk.StringVar(value="分面子图");self.metric_kind_var=tk.StringVar(value="柱状图")
+        self.k_max_var=tk.StringVar(value="10")
+        self.facet_widgets=[]
+        for label,var,values in (("分面网格",self.facet_layout_var,["自动","2x2","1xN"]),
+                                 ("多 Y 展示",self.multi_mode_var,["分面子图","多系列同图"]),
+                                 ("多 Y 图型",self.metric_kind_var,["柱状图","折线图","箱线图","直方图"])):
+            stack(ttk.Label(self.facet_options,text=label,style="Muted.TLabel"))
+            widget=self._combo(self.facet_options,var,values,rule="data");stack(widget,pady=2);self.facet_widgets.append(widget)
+        for label,var in (("直方 bins（auto 或 2–200）",self.facet_bins_var),("透明度（0.05–1）",self.facet_alpha_var),("评估最大 k（2–30）",self.k_max_var)):
+            stack(ttk.Label(self.facet_options,text=label,style="Muted.TLabel"))
+            entry=ttk.Entry(self.facet_options,textvariable=var);stack(entry,pady=2);self.controls.append((entry,"data","normal"))
+        for text,var in (("分面共享 X（统计图自动共享分类）",self.facet_share_x_var),("分面共享 Y",self.facet_share_y_var)):
+            w=ttk.Checkbutton(self.facet_options,text=text,variable=var);stack(w,pady=2);self.controls.append((w,"data","normal"))
+        stack(ttk.Label(self.facet_options,text="箱线/直方使用原始观测；柱状/折线按下方聚合。量纲差异大建议分面或组合图双轴。",style="Muted.TLabel",wraplength=px(255)),pady=4)
+        for var in (self.facet_layout_var,self.facet_bins_var,self.facet_alpha_var,self.facet_share_x_var,self.facet_share_y_var,self.multi_mode_var,self.metric_kind_var,self.k_max_var):
+            var.trace_add("write",lambda *_:self._schedule_chart_preview())
         self.aggregation_var = tk.StringVar(value="mean")
         self.aggregation_label = stack(ttk.Label(viz_page, text="数值汇总（Y 留空按记录数）", style="Muted.TLabel"))
         self.aggregation_combo = self._combo(viz_page, self.aggregation_var, ["mean", "sum", "median", "count", "max", "min"], rule="aggregate")
@@ -1157,13 +1180,13 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
         data = self.session.current is not None
         rules = {"always": True, "data": data, "undo": self.session.previous is not None,
                  "figure": self.figure is not None, "custom": data and self.missing_var.get() == "自定义填充",
-                 "chart_x": data and CHART_TYPES[self.kind_var.get()] not in MULTI_KINDS | {"wordcloud"},
+                 "chart_x": data and CHART_TYPES[self.kind_var.get()] not in MULTI_KINDS | {"wordcloud", "multi_box", "multi_hist", "kmeans_eval"},
                  "wordcloud": data and CHART_TYPES[self.kind_var.get()] == "wordcloud" and bool(text_columns(self.session.current)),
                  "text_result": self.text_analysis is not None,
                  "chart_draw": data and (CHART_TYPES[self.kind_var.get()] != "wordcloud" or bool(text_columns(self.session.current))),
                  "chart_y": data and CHART_TYPES[self.kind_var.get()] in Y_KINDS,
-                 "hue": data and CHART_TYPES[self.kind_var.get()] in HUE_KINDS,
-                 "aggregate": data and CHART_TYPES[self.kind_var.get()] in OPTIONAL_Y | {"line", "area", "step", "stem"},
+                 "hue": data and (CHART_TYPES[self.kind_var.get()] in HUE_KINDS or CHART_TYPES[self.kind_var.get()] in {"multi_box", "multi_hist"}),
+                 "aggregate": data and CHART_TYPES[self.kind_var.get()] in OPTIONAL_Y | {"line", "area", "step", "stem", "multi_y"},
                  "bubble": data and self.kind_var.get() == "气泡图",
                  "log": bool(self.session.operation_records),
                  "model_result": self.model_panel.result is not None if hasattr(self, "model_panel") else False}
@@ -1579,7 +1602,11 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
         def success(path):
             self.dashboard_path = path
             return "交互看板已生成并打开：" + str(path)
-        self.run_job("生成网页交互看板 · Loading", lambda: generate_interactive_dashboard(frame, {"template": theme}), success)
+        config={"template":theme}
+        if CHART_TYPES[self.kind_var.get()] in SPECIAL_MULTI:
+            config["features"]=self.viz_features.selected()
+            config["category"]=self.x_var.get() if CHART_TYPES[self.kind_var.get()]=="multi_y" else (self.hue_var.get() or None)
+        self.run_job("生成网页交互看板 · Loading", lambda: generate_interactive_dashboard(frame, config), success)
 
     def open_sentiment_dialog(self):
         if self.session.current is None:
@@ -1653,7 +1680,7 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
             kind = CHART_TYPES[self.kind_var.get()]
             frame = self.session.current
             columns = list(frame.columns) if frame is not None else []
-            multi = kind in MULTI_KINDS
+            multi = kind in MULTI_KINDS or kind in SPECIAL_MULTI
             composite = kind in {"combo"}
             self.composite_options.grid() if composite else self.composite_options.grid_remove()
             self.composite_button.configure(text="配置主图 / 副图")
@@ -1668,17 +1695,18 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
             for widget in self.axis_style_widgets:
                 widget.grid_remove() if words else widget.grid()
             for widget in (self.x_field_label, self.x_combo):
-                widget.grid_remove() if multi or words or composite else widget.grid()
+                widget.grid_remove() if kind in MULTI_KINDS or kind in {"multi_box", "multi_hist", "kmeans_eval"} or words or composite else widget.grid()
             for widget in (self.y_field_label, self.y_combo):
                 widget.grid() if kind in Y_KINDS else widget.grid_remove()
-            self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar"} else "X / 数值字段")
+            self.x_field_label.configure(text="X / 分类字段" if kind in {"pie", "donut", "treemap", "violin", "strip", "swarm", "bar", "barh", "grouped_bar", "stacked_bar", "multi_y"} else "X / 数值字段")
             self.y_field_label.configure(text="Y / 数值字段（可不选）" if kind in OPTIONAL_Y else "Y / 数值字段")
             self.frequency_hint.grid() if kind in OPTIONAL_Y else self.frequency_hint.grid_remove()
             self.bubble_options.grid() if kind == "bubble" else self.bubble_options.grid_remove()
             for widget in (self.hue_label, self.hue_combo):
-                widget.grid() if kind in HUE_KINDS else widget.grid_remove()
+                widget.grid() if kind in HUE_KINDS or kind in {"multi_box", "multi_hist"} else widget.grid_remove()
             self.multi_options.grid() if multi else self.multi_options.grid_remove()
-            aggregate = kind in OPTIONAL_Y | {"line", "area", "step", "stem"}
+            self.facet_options.grid() if kind in SPECIAL_MULTI else self.facet_options.grid_remove()
+            aggregate = kind in OPTIONAL_Y | {"line", "area", "step", "stem", "multi_y"}
             for widget in (self.aggregation_label, self.aggregation_combo):
                 widget.grid() if aggregate else widget.grid_remove()
             for picker, role in ((self.x_combo, "x"), (self.y_combo, "y"), (self.size_combo, "size"), (self.hue_combo, "hue")):
@@ -1803,7 +1831,7 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
                         title=self.chart_title_var.get().strip() or None, palette=self.current_palette(),
                         color=self.color_var.get().strip() or None,
                         colors=self.current_chart_colors())
-        return dict(style=self.current_style(),x=self.x_var.get(), y=(self.y_var.get() or None) if kind in Y_KINDS else None,
+        params = dict(style=self.current_style(),x=self.x_var.get(), y=(self.y_var.get() or None) if kind in Y_KINDS else None,
                     title=self.chart_title_var.get().strip() or None,
                     xlabel=self.chart_xlabel_var.get().strip() or None, ylabel=self.chart_ylabel_var.get().strip() or None,
                     palette=self.current_palette(), color=self.color_var.get().strip() or None,
@@ -1812,11 +1840,33 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
                     hue=(self.hue_var.get() or None) if kind in HUE_KINDS else None,
                     features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
 
+        if kind in SPECIAL_MULTI:
+            try:
+                bins=self.facet_bins_var.get().strip()
+                params.update(facet_layout=self.facet_layout_var.get(),bins="auto" if bins=="auto" else int(bins),
+                              alpha=float(self.facet_alpha_var.get()),share_x=self.facet_share_x_var.get(),
+                              share_y=self.facet_share_y_var.get(),multi_mode="combined" if self.multi_mode_var.get()=="多系列同图" else "facet",
+                              metric_kind={"柱状图":"bar","折线图":"line","箱线图":"box","直方图":"hist"}[self.metric_kind_var.get()],
+                              k_max=int(self.k_max_var.get()))
+            except (ValueError,KeyError) as exc:
+                raise ValueError("请检查 bins、透明度、最大 k 与图型设置；数字参数需填写有效数值。") from exc
+        return params
+
     def _render_chart(self, *, select_tab=False):
         if self.session.current is None:
             raise ValueError("请先导入数据。")
         if CHART_TYPES[self.kind_var.get()] in {"combo"}:
             if select_tab: self.open_composite()
+            return
+        kind=CHART_TYPES[self.kind_var.get()]
+        if kind in SPECIAL_MULTI:
+            frame=self.session.current.copy(deep=True);params=self.chart_config_snapshot();params.pop('style',None)
+            def work():
+                return generate_chart(frame,kind,**params,cancelled=self.job_cancelled,progress=self.job_progress)
+            def ready(figure):
+                self._present_chart(figure,select_tab=select_tab)
+                return figure.dataomni_chart_notice
+            self.run_job("多特征统计 / 聚类评估",work,ready)
             return
         if CHART_TYPES[self.kind_var.get()] == "wordcloud":
             if self.text_var.get() not in text_columns(self.session.current): raise ValueError("请先选择有效的文本字段。")
@@ -1839,7 +1889,7 @@ class DataOmniApp(WorkbenchShell, BackgroundJobs, TableTools, EngineeringTools):
             palette=self.current_palette(), color=self.color_var.get().strip() or None,
             colors=self.current_chart_colors(),
             size=self.size_var.get() if self.kind_var.get() == "气泡图" else None,
-            hue=(self.hue_var.get() or None) if CHART_TYPES[self.kind_var.get()] in HUE_KINDS else None,
+            hue=(self.hue_var.get() or None) if (CHART_TYPES[self.kind_var.get()] in HUE_KINDS or CHART_TYPES[self.kind_var.get()] in {"multi_box", "multi_hist"}) else None,
             features=self.viz_features.selected(), aggregation=self.aggregation_var.get())
         self._present_chart(figure, select_tab=select_tab)
         if getattr(figure, "dataomni_chart_notice", None):
@@ -2341,10 +2391,8 @@ class TxtConverterDialog:
 
 
 def main():
-    import sys
-    # 独立验收入口同时随冻结程序分发，允许在没有 Python 的环境检查资源与功能。
-    if len(sys.argv) == 3 and sys.argv[1] == "--self-test":
-        from tests.frozen_smoke import run
+    if len(sys.argv)==3 and sys.argv[1]=='--self-test':
+        from src.release_check import run
         return run(Path(sys.argv[2]))
     enable_windows_dpi()
     root = tk.Tk()

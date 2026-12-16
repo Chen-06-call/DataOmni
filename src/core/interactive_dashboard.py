@@ -97,6 +97,26 @@ def generate_dashboard(df, config=None):
     document = fig.to_html(include_plotlyjs=True, full_html=True, config={"responsive": True, "displaylogo": False, "scrollZoom": True})
     banner = f'<p style="font:14px sans-serif;padding:12px 30px;color:{"#ddd" if template == "plotly_dark" else "#444"}">{html.escape(note)}</p>'
     document = document.replace("<body>", f'<body style="margin:0;background:{"#111" if template == "plotly_dark" else "white"}">' + banner)
+    selected = cfg.get("features")
+    if selected:
+        from src.core.multifeature_charts import _data
+        values, selected, codes, labels = _data(df, selected, category)
+        if codes is None:
+            codes=np.zeros(len(values),dtype=int);labels=["全部"]
+        local=values.copy();local.columns=[f"f{i}" for i in range(len(selected))]
+        local["group"]=codes
+        long=local.melt(id_vars="group",var_name="feature",value_name="value").dropna(subset=["value"])
+        long=long[long.group>=0]
+        long["feature"]=long.feature.map({f"f{i}":str(c) for i,c in enumerate(selected)})
+        long["group"]=long.group.map(dict(enumerate(labels)))
+        display=long.iloc[np.linspace(0,len(long)-1,min(len(long),20000),dtype=int)]
+        grouped_hist=px.histogram(display,x="value",color="group",facet_col="feature",facet_col_wrap=2,
+                                   barmode="overlay",opacity=.45,template=template,nbins=25,
+                                   labels={"value":"数值","group":html.escape(str(category or "分组")),"feature":"特征"})
+        grouped_hist.update_xaxes(matches=None,showticklabels=True);grouped_hist.update_yaxes(matches=None,showticklabels=True)
+        grouped_hist.update_layout(height=max(500,320*int(np.ceil(len(selected)/2))),title="多特征分类分面直方图（最多 20000 个观测值用于网页显示）")
+        section=grouped_hist.to_html(include_plotlyjs=False,full_html=False,config={"responsive":True,"displaylogo":False})
+        document=document.replace("</body>",'<h2 style="font:20px sans-serif;padding:0 30px">多特征分类分面直方图</h2>'+section+"</body>")
     path.write_text(document, encoding="utf-8")
     if cfg.get("open_browser", True) and not webbrowser.open(path.resolve().as_uri()):
         raise ValueError(f"看板已保存，但未能打开默认浏览器，请手动打开：{path}")

@@ -523,7 +523,7 @@ def explain_model(result,features=None,*,permutation=True,seed=42):
 
 
 def train_clustering(frame: pd.DataFrame, features: list[str], k: int = 3,
-                     random_state: int = 42, max_k: int = 10) -> ModelResult:
+                     random_state: int = 42, max_k: int = 10, *, cancelled=lambda:False, progress=lambda *a:None) -> ModelResult:
     """数值字段 K-Means 聚类，缺失值在全数据上以中位数补齐。"""
     df, features = _validate(frame, features)
     try:
@@ -600,12 +600,60 @@ def train_clustering(frame: pd.DataFrame, features: list[str], k: int = 3,
         ae = fe.add_subplot(111)
         upper = min(max_k, len(X_raw) - 1, unique_points)
         ks = list(range(1, max(1, upper) + 1))
-        inertias = [KMeans(n_clusters=n, random_state=random_state, n_init=10).fit(scaled).inertia_ for n in ks]
+        evaluation = _scan_kmeans(scaled, upper, random_state, cancelled, progress)
+        inertias = evaluation.inertia.to_list()
         ae.plot(ks, inertias, marker="o", color="#0f62fe")
         ae.axvline(k, color="#da1e28", linestyle="--", label=f"当前 K={k}")
         ae.set(xlabel="K", ylabel="簇内平方和", title="肘部法则")
         ae.legend()
-    return ModelResult("聚类", "K-Means", metrics, out, model, {"聚类结果": fs, "肘部法则": fe}, notes, None, features)
+        from src.core.multifeature_charts import plot_kmeans_evaluation
+        fd = plot_kmeans_evaluation(evaluation, current_k=k)
+        fscore = Figure(figsize=(7, 5), layout="constrained")
+        score_axis = fscore.add_subplot(111)
+        score_axis.plot(evaluation.k, evaluation.silhouette, marker="s", linestyle="--", color="#8664b5")
+        score_axis.set(xlabel="聚类数 k", ylabel="轮廓系数", title="轮廓系数随 k 变化")
+        score_axis.set_xticks(evaluation.k); score_axis.grid(alpha=.18)
+    result = ModelResult("聚类", "K-Means", metrics, out, model,
+                         {"聚类结果": fs, "肘部法则": fe, "轮廓系数": fscore, "肘部法则 + 轮廓系数": fd},
+                         notes, None, features)
+    result.kmeans_evaluation = evaluation
+    return result
+
+
+def _scan_kmeans(scaled, upper, random_state, cancelled=lambda: False, progress=lambda *a: None):
+    rows = []
+    for candidate in range(1, upper + 1):
+        if cancelled(): raise ValueError("K-Means 评估已取消，旧结果保留。")
+        progress(candidate-1, upper, f"评估 k={candidate}")
+        estimator = KMeans(n_clusters=candidate, random_state=random_state, n_init=10).fit(scaled)
+        score = np.nan
+        if 1 < len(set(estimator.labels_)) < len(scaled):
+            try:
+                score = float(silhouette_score(scaled, estimator.labels_, sample_size=min(2000,len(scaled)), random_state=random_state))
+            except ValueError:
+                pass
+        rows.append((candidate,float(estimator.inertia_),score))
+    if cancelled(): raise ValueError("K-Means 评估已取消，旧结果保留。")
+    progress(upper, upper, "评估完成")
+    return pd.DataFrame(rows,columns=["k","inertia","silhouette"])
+
+
+def evaluate_kmeans(frame, features, *, max_k=10, random_state=42, cancelled=lambda:False, progress=lambda *a:None):
+    """Independent evaluation for chart/batch use; preserves original training interface."""
+    df, selected = _validate(frame, list(features or []))
+    if isinstance(max_k,bool) or not isinstance(max_k,(int,np.integer)) or not 2 <= max_k <= 30:
+        raise ValueError("评估最大 k 应为 2–30 的整数。")
+    for c in selected:
+        if not pd.api.types.is_numeric_dtype(df[c]) or pd.api.types.is_bool_dtype(df[c]):
+            raise ValueError(f"聚类字段「{c}」必须是数值字段。")
+    values = df[selected].astype(float).replace([np.inf,-np.inf],np.nan).dropna(how="all")
+    if len(values)<3: raise ValueError("K-Means 评估至少需要 3 行有效数值样本。")
+    scaled = StandardScaler().fit_transform(SimpleImputer(strategy="median",keep_empty_features=True).fit_transform(values))
+    unique = np.unique(np.round(scaled,12),axis=0).shape[0]
+    upper = min(max_k,len(values)-1,unique)
+    if upper<2: raise ValueError("不同的有效数据点少于 2，无法评估聚类。")
+    return _scan_kmeans(scaled, upper, random_state, cancelled, progress)
+
 
 
 def train_models(frame: pd.DataFrame, target: str, features: list[str], algorithms: list[str],

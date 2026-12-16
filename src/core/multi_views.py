@@ -23,13 +23,15 @@ class ViewResult:
     report: bool = False
 
 
-def render_view(frame, config):
+def render_view(frame, config, *, cancelled=lambda:False, progress=lambda *a:None):
     from src.core.chart_generator import generate_chart, perform_pca_and_plot
     kind = config['kind']; params = dict(config.get('params', {}))
     style=params.pop('style',None)
     if kind == 'pca':
         figure, _ = perform_pca_and_plot(frame, params['feature_cols'], params.get('n_components', 2), params.get('color_col'))
     else:
+        if kind in {"multi_box","multi_hist","multi_y","kmeans_eval"}:
+            params.update(cancelled=cancelled,progress=progress)
         figure = generate_chart(frame, kind, **params)
     if style:
         from src.core.workflow_templates import apply_figure_style
@@ -87,7 +89,7 @@ def generate_views(frame, configs, *, compose=False, layout='自动', cancelled=
         for i, config in enumerate(configs):
             if cancelled(): raise ViewGenerationCancelled('批量视图生成已取消。')
             progress(i,total,config['name'])
-            results.append(render_view(frame,config))
+            results.append(render_view(frame,config,cancelled=cancelled))
             prepare_figure(results[-1].figure)
         if cancelled(): raise ViewGenerationCancelled('批量视图生成已取消。')
         if compose:

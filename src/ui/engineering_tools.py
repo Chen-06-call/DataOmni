@@ -328,7 +328,7 @@ class EngineeringTools:
         ttk.Button(row,text='清理列表',command=lambda:self.guard(clear)).pack(side='left');self._apply_native_theme(win)
 
     def recovery_config(self):
-        values={name:getattr(self,name).get() for name in ('kind_var','x_var','y_var','size_var','hue_var','text_var','max_words_var','word_background_var','preview_range_var','preview_custom_var','alignment_var')}
+        values={name:getattr(self,name).get() for name in ('kind_var','x_var','y_var','size_var','hue_var','text_var','max_words_var','word_background_var','preview_range_var','preview_custom_var','alignment_var','facet_layout_var','facet_bins_var','facet_alpha_var','facet_share_x_var','facet_share_y_var','multi_mode_var','metric_kind_var','k_max_var')}
         try:style=self.current_style()
         except ValueError:
             from src.core.workflow_templates import STYLE_DEFAULTS

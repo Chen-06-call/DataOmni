@@ -1,0 +1,14 @@
+{
+  "status": "ok",
+  "frozen": true,
+  "checks": [
+    "All legacy chart branches, combo, offline wordcloud font and PNG export",
+    "Four new multifeature/evaluation chart branches, PNG/JPG/SVG",
+    "Five model algorithms, offline save/load/predict, retained elbow and dual axes",
+    "Word/Markdown with four charts, CSV/Excel, actual readonly SQLite import",
+    "Offline Plotly.js and multifeature HTML dashboard",
+    "Frozen UI: maximized, 3x6 matrix, 4-view batch+grid, Figure identity, model cache copy/report, cancel, pagination >1000, Ctrl+F, OLE registration, database dialog"
+  ],
+  "version": "1.14.0",
+  "historical_456_suite": "Unavailable: explicitly deleted by user during prior cleanup; not rerun or counted"
+}

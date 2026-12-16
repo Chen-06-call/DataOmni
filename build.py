@@ -1,4 +1,4 @@
-"""Windows 可重复打包入口：先构建/自检，再可恢复地替换 release 四件套。"""
+"""Windows 打包入口：构建并校验四件套，再可恢复地替换 release。"""
 from __future__ import annotations
 
 import argparse
@@ -56,25 +56,6 @@ def run(command, *, env=None, cwd=ROOT, timeout=None):
     subprocess.run([str(x) for x in command], cwd=cwd, env=env, check=True, timeout=timeout)
 
 
-def smoke_exe(exe, output):
-    """从隔离工作目录执行冻结程序，不依赖项目 Python、PATH 或用户配置。"""
-    output.mkdir(parents=True, exist_ok=True)
-    report = output / "frozen-smoke.json"
-    env = dict(os.environ)
-    for key in ("PYTHONHOME", "PYTHONPATH", "VIRTUAL_ENV"):
-        env.pop(key, None)
-    env["PATH"] = str(Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32")
-    env["APPDATA"] = str(output / "appdata")
-    env["MPLCONFIGDIR"] = str(output / "matplotlib")
-    # The full frozen suite now also exercises 18 workspace/theme combinations.
-    # Bound the complete export/model/UI acceptance run independently of startup.
-    run([exe, "--self-test", report], env=env, cwd=output, timeout=600)
-    result = json.loads(report.read_text(encoding="utf-8"))
-    if result.get("status") != "ok" or result.get("version") != __version__ or not result.get("frozen"):
-        raise RuntimeError(f"冻结程序自检失败：{result}")
-    return result
-
-
 def validate_release(folder):
     if {p.name for p in folder.iterdir()} != ARTIFACT_NAMES:
         raise RuntimeError("release 必须恰好包含指定的四个文件。")
@@ -89,6 +70,19 @@ def validate_release(folder):
         raise RuntimeError("EXE SHA-256 校验不一致。")
     if json.loads((folder / "update.json").read_text(encoding="utf-8")) != manifest():
         raise RuntimeError("更新清单与版本真源不一致。")
+
+
+def smoke_exe(exe, output):
+    output.mkdir(parents=True,exist_ok=True)
+    report=output/'frozen-smoke.json'
+    env=dict(os.environ,APPDATA=str(output/'appdata'),MPLCONFIGDIR=str(output/'matplotlib'))
+    for key in ('PYTHONHOME','PYTHONPATH','VIRTUAL_ENV'):env.pop(key,None)
+    env['PATH']=str(Path(os.environ.get('SystemRoot',r'C:\Windows'))/'System32')
+    run([exe,'--self-test',report],env=env,cwd=output,timeout=600)
+    result=json.loads(report.read_text(encoding='utf-8'))
+    if result.get('status')!='ok' or result.get('version')!=__version__ or not result.get('frozen'):
+        raise RuntimeError(f'冻结自检未通过：{report}')
+    return result
 
 
 def promote(candidate):
@@ -113,13 +107,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--makensis", help="现有 NSIS makensis.exe 的完整路径")
     parser.add_argument("--publish", action="store_true", help="成功后以四件套替换 release，旧内容移入草稿回收站")
-    parser.add_argument("--verify-only", action="store_true", help="仅校验 release 四件套和 EXE 自检")
+    parser.add_argument("--verify-only", action="store_true", help="仅校验 release 四件套、版本和 SHA-256")
     args = parser.parse_args()
     if sys.platform != "win32":
         parser.error("当前构建脚本面向 Windows。")
     if args.verify_only:
         validate_release(ROOT / "release")
-        smoke_exe(ROOT / "release" / "DataOmni.exe", ROOT / "草稿" / "release-validation" / "final-exe")
+        print("release 四件套、版本与 SHA-256 校验通过。")
         return
     if importlib.util.find_spec("PyInstaller") is None:
         parser.error("缺少构建依赖，请经授权在项目 .venv 安装 requirements-build.txt。")
@@ -174,7 +168,7 @@ def main():
          "--hidden-import", "matplotlib.backends.backend_pdf",
          ROOT / "src" / "ui" / "main_gui.py"], env=env)
     exe = candidate / "DataOmni.exe"
-    smoke_exe(exe, work / "isolated-smoke")
+    smoke_exe(exe,work/'isolated-smoke')
     (candidate / "DataOmni.exe.sha256").write_text(f"{sha256(exe)}  DataOmni.exe\n", encoding="utf-8")
     (candidate / "update.json").write_text(json.dumps(manifest(), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     run([nsis, "/INPUTCHARSET", "UTF8", f"/DAPP_VERSION={__version__}", f"/DEXE_FILE={exe}",

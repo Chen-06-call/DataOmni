@@ -1,8 +1,22 @@
 # 智数全析 DataOmni
 
-正式版本 **1.13.1**：数据导入、清洗、可视化、智能建模、辅助优化与高级算法的 Python / Tkinter 桌面应用，文件与目录选择统一使用系统原生界面，保留 RFM 客户分层、时间序列及可配置的 Word / Markdown 报告。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。
+> 历史说明：2026-12-16 收尾时原测试套件与过程工具已回收，之后用户删除了回收站。v1.14.0 按新任务增加独立测试及显式冻结自检；旧 456 项测试未恢复。历史交付报告的部分草稿路径描述当时状态。详见 [清理记录](WORKSPACE_CLEANUP_2026-12-16.md)。
 
-当前源码与本地 release 均为 **1.13.1**。表头操作仅提供自定义汉化和恢复原文。本地 release 更新不代表已上传 GitHub。
+正式版本 **1.14.0**：数据导入、清洗、可视化、智能建模、辅助优化与高级算法的 Python / Tkinter 桌面应用，文件与目录选择统一使用系统原生界面，保留 RFM 客户分层、时间序列及可配置的 Word / Markdown 报告。所有分析业务处理在本地完成；启动时另有后台更新检查，联网失败不影响操作。
+
+当前源码与本地 release 均为 **1.14.0**。表头操作仅提供自定义汉化和恢复原文。本地 release 更新不代表已上传 GitHub。
+
+## 1.14.0 多特征分组 / 分面统计
+
+在“可视化”中选择“多特征分组箱线图”或“多特征分面直方图”，勾选 2–16 个数值特征，选择一个分类颜色字段。箱线图按特征名排列，分类以不同颜色并排显示；直方图按特征生成自动、2×2 或 1×N 网格，共用类别颜色与一份图例。可配置 bins（auto 或 2–200）、透明度（0.05–1）和共享轴。各特征独立剔除缺失/非有限值，分类缺失不绘制；同一特征的不同类别共用 bins 边界。
+
+选择“多 Y 指标分面图”后，指定分类 X，并勾选多个数值 Y。可选分面或多系列同图、柱状/折线/箱线/直方。柱状/折线按均值、求和、中位数、非缺失计数、最大或最小聚合；箱线与直方使用原始观测。统计分面共享相同分类顺序与 X 轴，Y 可独立或共享。多个直方图使用分面；指标量纲差异较大时提示改用分面或组合图双轴。
+
+“K-Means 双轴评估图”可独立选择数值特征并扫描 k=1 至最大 k（2–30，自动受有效样本/不同数据点数限制）。左 Y 轴显示 SSE 实线圆点，右 Y 轴显示轮廓系数虚线方块，k=1 轮廓系数无定义。特征按中位数填补并标准化，轮廓系数固定种子抽样最多 2000 行；图形不自动决定最佳 k。建模页的 K-Means 也自动提供单独肘部图、单独轮廓图和合并图。“缓存当前模型图”复制原 Figure 后进入多视图，不清空模型原图。
+
+新图均在后台生成，可取消；支持添加当前配置、批量生成、缓存切换、拼图、PNG/JPG/SVG、复制与加入 Word/Markdown 报告。数据变化清理旧缓存，布局/主题切换保留配置与 Figure。网页交互看板会将勾选的数值特征追加为分类直方分面（显示最多 20000 个观测值）。
+
+本次新增验证源码位于 `tests/test_v1140.py`，冻结自检可运行 `DataOmni.exe --self-test <报告路径>`。此前收尾时删除的 456 项历史测试源码没有恢复，不能将本次测试结果表述为“456 项旧回归通过”。新增测试、兼容自检及截图见 [1.14.0 交付报告](RELEASE_DELIVERY_1.14.0.md)。
 
 ## 1.13.1 数据库分步导入
 
@@ -54,20 +68,21 @@ DataOmni/
     core/                 # 数据读写、清洗、图表、会话、建模、更新
     ui/                   # 工作台、建模、主题、控件、设置与教程视图
     paths.py              # 源码/冻结资源路径
-    version.py            # 唯一版本来源，当前为 1.13.1
+    version.py            # 唯一版本来源，当前为 1.14.0
   assets/
     DataOmni.ico
     DataOmni.png
     fonts/                # Noto Sans SC、OFL 授权与来源
     examples/             # 内置公开 Iris 数据与来源说明
-  tests/                  # 单元/GUI/冻结自检
   docs/                   # README、CHANGELOG、历史及当前交付报告
-  tools/                  # 截图、图标生成、Windows 产物验证工具
-  release/                # 当前 1.13.1 四件套；旧版移入草稿回收站
+  tools/                  # build_hooks 与本轮截图、交付审计脚本
+  tests/test_v1140.py      # 本轮新增测试，非原 456 项套件
+  release/                # 当前 1.14.0 四件套
   build.py
   installer.nsi
   start_dataomni.bat
   requirements*.txt
+  回收站/                 # 可恢复的本地清理档案，不参与运行/构建
 ```
 
 首选双击根目录 start_dataomni.bat；也支持 `python -m src.ui.main_gui`。所有模块使用 src.core / src.ui 的显式包导入。资源通过 src.paths 定位，既支持从其他工作目录启动，也支持 PyInstaller 解包目录。
@@ -352,12 +367,10 @@ save_chart(fig, "bubble.svg")
 | `src/version.py` | 唯一版本来源、发布日期、说明与下载地址 |
 | `src/core/updater.py` | 标准库后台更新检查、清单校验、主线程结果通知 |
 | `build.py` / `installer.nsi` | PyInstaller 单文件构建、NSIS 当前用户安装包及四件套校验 |
-| `tests/frozen_smoke.py` | 隔离环境下源码与 EXE 共用的离线功能验收 |
 | `src/ui/ui_widgets.py` | DPI 感知、图标、Tooltip 及 Grid 行列辅助，仅作用于界面 |
 | `src/ui/settings_frame.py` | 主窗口设置视图、主题事务、手动后台更新 |
 | `src/paths.py` | 统一源码与单文件冻结资源路径 |
 | `assets/DataOmni.ico` / `assets/DataOmni.png` | 软件专属多尺寸图标及品牌源图 |
-| `tools/generate_icon.py` / `tools/inspect_modern_ui.py` | 图标生成、真实 Tk 截图与缩放布局记录 |
 
 清洗函数成功返回新 DataFrame，不修改输入；`label_encode` 返回 `(DataFrame, mapping)`；异常识别返回逐单元格布尔 DataFrame。业务函数不读取 GUI 状态、没有固定数据集字段，可由第二阶段建模模块直接复用。
 
@@ -380,12 +393,7 @@ export_data(df, "cleaned.xlsx")
 
 `assets/examples/iris.csv` 是 [UCI Iris 官方公开数据](https://archive.ics.uci.edu/dataset/53/iris)，150 行、5 列，作者 R. A. Fisher；仅将表头翻译成中文并转为 UTF-8 BOM CSV。来源、下载日期、原始 SHA-256 见 `assets/examples/iris.source.json`。课程演示使用请保留来源与 CC BY 4.0 署名。
 
-```powershell
-# 完整离线验收（含真实 Tk 窗口）；生成文件均在草稿/release-validation/
-.\.venv\Scripts\python.exe -X utf8 -B -m unittest discover -s tests -v
-# 只运行独立建模测试，不弹出 Tk 窗口
-.\.venv\Scripts\python.exe -X utf8 -B tests\test_stage2.py
-```
+本目录已按交付要求移除测试源码与验收脚本。发布前的 456 项回归结果及冻结验证摘要保留在 [验收摘要](evidence/1.13.1/verification-summary.md)，历史原始文件可从项目回收目录恢复。
 
 ### 智能建模
 
@@ -405,28 +413,28 @@ export_data(df, "cleaned.xlsx")
 4. 生成基础图表后，可设置标题、X/Y 轴名称、配色方案；输入变化会自动刷新预览。设置导出 DPI（72–1200）后，可将当前单图保存为 PNG、JPG 或 SVG。
 5. 「复制图表到剪贴板」在 Windows 上写入位图剪贴板；其他平台会给出明确失败提示，不影响图表保存。
 
-基础回归包含 8 项第一阶段业务测试、13 项独立建模测试、3 项第三阶段辅助函数测试、8 项真实 Tk GUI 测试；另有主题、更新和发布测试。使用 Scikit-learn 内置公开 Iris、Diabetes、Breast Cancer 数据，离线覆盖五种算法、二分类/多分类 ROC、混合类别特征、缺失数据、训练集预处理隔离、质量对比、撤销、日志 CSV/TXT、450 DPI PNG/JPG/SVG 及错误提示。测试源码现统一位于 `tests/`，输出位于 `草稿/release-validation/`；不向 release 写测试文件。GUI 文件对话框由自动化替换返回值；宽屏、窄屏、最小尺寸界面截图保留在 `草稿/screenshots/ui_refresh_*.png`。
+基础回归包含 8 项第一阶段业务测试、13 项独立建模测试、3 项第三阶段辅助函数测试、8 项真实 Tk GUI 测试；另有主题、更新和发布测试。使用 Scikit-learn 内置公开 Iris、Diabetes、Breast Cancer 数据，离线覆盖五种算法、二分类/多分类 ROC、混合类别特征、缺失数据、训练集预处理隔离、质量对比、撤销、日志 CSV/TXT、450 DPI PNG/JPG/SVG 及错误提示。上述为历史开发验收范围；测试源码与过程输出已在项目收尾时回收，不随当前精简目录保留。GUI 文件对话框由自动化替换返回值；宽屏、窄屏、最小尺寸界面截图保留在 `草稿/screenshots/ui_refresh_*.png`。
 
 ## 打包与更新
 
-当前产物、哈希与冻结启动验证见 [0.2.0 交付报告](RELEASE_DELIVERY_0.2.0.md)。历史安装/卸载验证保留在 [0.0.0 交付报告](RELEASE_DELIVERY_0.0.0.md)。
+当前产物、哈希与发布时的冻结验证见 [1.13.1 交付报告](RELEASE_DELIVERY_1.13.1.md)。历史安装/卸载验证保留在 [0.0.0 交付报告](RELEASE_DELIVERY_0.0.0.md)。
 
 `src/version.py` 是唯一运行版本来源。下次发版时更新其中的版本、日期与说明，并同步 `CHANGELOG.md`；构建脚本会自动写入 EXE/安装包 Windows 文件属性、SHA-256 和更新清单。
 
 构建环境为 Python 3.13、项目 `.venv`、`requirements-lock.txt` 运行依赖、`requirements-build.txt` 构建依赖及已安装的 NSIS。PyInstaller 仅用于构建，程序运行不需要它。脚本不自动联网安装工具；首次安装构建依赖需经授权。
 
-PyInstaller 使用 `--icon assets/DataOmni.ico`，并将 ICO 与 assets 目录放入单文件资源；安装包同步使用该图标。修改图标后可用 `tools/generate_icon.py` 重生成，无需新增图形依赖（Pillow 已由现有绘图依赖提供）。
+PyInstaller 使用 `--icon assets/DataOmni.ico`，并将 ICO 与 assets 目录放入单文件资源；安装包同步使用该图标。图标生成工具属于已回收的开发工具；运行和打包直接使用保留的 ICO/PNG 资源。
 
 1.10.0 打包按清单收集图标、示例、字体及其授权文件，不再收集表头翻译数据库或自动翻译模块。SVG/PDF 后端、jieba 分词资源和其他分析依赖继续保留。
 
 ```powershell
-# 先运行 tests 中的全部回归，再构建。编译器不在 PATH 时显式指定路径。
+# 编译器不在 PATH 时显式指定现有 NSIS 路径。
 .\.venv\Scripts\python.exe -X utf8 -B build.py --makensis "D:\Language\C++\w64devkit\bin\makensis.exe" --publish
-# 仅检查最终四件套并从隔离工作目录运行 EXE 自检
+# 仅检查最终四件套、版本清单与 SHA-256
 .\.venv\Scripts\python.exe -X utf8 -B build.py --verify-only
 ```
 
-不加 `--publish` 时产物仅写入 `草稿/build/<时间>/candidate/`。加上该参数后，EXE 自检和安装包编译、校验全部成功才将旧 release 移入 `草稿/回收站/release-<时间>/` 并替换。失败不会先清空旧目录。release 最终只有 `DataOmni.exe`、`DataOmni.exe.sha256`、`DataOmni-Setup.exe`、`update.json`；日志、自检输出和构建记录都在草稿中。
+不加 `--publish` 时产物仅写入 `草稿/build/<时间>/candidate/`。加上该参数后，EXE 与安装包编译、四件套校验全部成功才将旧 release 移入 `草稿/回收站/release-<时间>/` 并替换。失败不会先清空旧目录。release 最终只有 `DataOmni.exe`、`DataOmni.exe.sha256`、`DataOmni-Setup.exe`、`update.json`；后续重新构建产生的工作文件和记录仍写入草稿。当前精简源码不再自动运行已回收的测试套件。
 
 更新检查使用既有 GitHub Releases latest API，启动 2 秒后后台检查一次；同版、旧版和失败均静默。手动检查即时反馈，发现新版后点击「立即更新」进入内嵌下载，确认工作已保存后自动退出、静默覆盖并重启。下载验证 TLS，不因证书错误降级；保留 release/update.json 供发布与兼容使用。
 

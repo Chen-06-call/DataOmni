@@ -1,5 +1,7 @@
 # DataOmni 1.13.1 本地交付记录
 
+> 2026-12-16 收尾时，最新截图与验收摘要已随文档保留；测试源码与开发过程文件已移至项目回收目录。下文为发布时的历史验收记录。
+
 交付日期：2026-12-15。版本由 1.13.0 更新为 1.13.1；未执行 Git、上传或远端发布。
 
 ## 修改与使用
@@ -32,24 +34,24 @@ MySQL 没有连接真实服务端：测试和下拉截图使用明确的离线 S
 
 证据：
 
-- [最终全量回归](../草稿/v1.13.1/regression-final.log)
-- [数据库既有专项](../草稿/v1.13.1/database-existing.log) / [新增专项](../草稿/v1.13.1/database-new.log)
-- [冻结自检](../草稿/build/20261215-232611-317152/isolated-smoke/frozen-smoke.json) / [构建日志](../草稿/v1.13.1/build-final.log)
-- [截图与 DPI 清单](../草稿/release-1.13.1/screenshots.json)
-- [交付审计](../草稿/release-1.13.1/delivery-audit.json)
+- [最终全量回归](evidence/1.13.1/verification-summary.md)
+- [数据库既有专项](evidence/1.13.1/verification-summary.md) / [新增专项](evidence/1.13.1/verification-summary.md)
+- [冻结自检](evidence/1.13.1/frozen-smoke.json) / [构建日志](evidence/1.13.1/verification-summary.md)
+- [截图与 DPI 清单](evidence/1.13.1/screenshots.json)
+- [交付审计](evidence/1.13.1/delivery-audit.json)
 
 ## 实际 Tk 界面截图
 
 两个步骤与可编辑 Database：
 
-![MySQL 两步连接](../草稿/release-1.13.1/01_mysql_two_steps.png)
+![MySQL 两步连接](evidence/1.13.1/01_mysql_two_steps.png)
 
 成功响应后的数据库下拉（离线服务端响应夹具）：
 
-![Database 下拉](../草稿/release-1.13.1/02_mysql_database_dropdown.png)
+![Database 下拉](evidence/1.13.1/02_mysql_database_dropdown.png)
 
-![选中库的数据表](../草稿/release-1.13.1/03_mysql_selected_database_tables.png)
-![SQLite 实际读取预览](../草稿/release-1.13.1/07_sqlite_imported_1440x900.png)
+![选中库的数据表](evidence/1.13.1/03_mysql_selected_database_tables.png)
+![SQLite 实际读取预览](evidence/1.13.1/07_sqlite_imported_1440x900.png)
 
 ## 发布四件套
 

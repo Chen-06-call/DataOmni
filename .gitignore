@@ -41,3 +41,6 @@ Desktop.ini
 
 release/
 assets/stardict.db
+
+# 本地可恢复收尾档案
+/回收站/
